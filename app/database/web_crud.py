@@ -1043,18 +1043,22 @@ def _serialize_anon_post_comments_thread(
     reactions_by_comment: Optional[Dict[int, List[Dict[str, Any]]]] = None,
 ) -> List[Dict[str, Any]]:
     """Serialize a chronological list of comments for a post with deterministic per-post Anon #N / Author (OP) aliases."""
-    anon_alias_by_uid: Dict[int, str] = {}
+    anon_alias_by_key: Dict[str, str] = {}
     next_anon_num = 1
     post_tg_uid = int(post.telegram_user_id) if post.telegram_user_id is not None else None
 
+    def _anon_key(comment_obj: AnonymousPostComment) -> str:
+        return f"u:{comment_obj.web_user_id}" if comment_obj.web_user_id is not None else f"c:{comment_obj.id}"
+
     for c in comments:
-        if c.is_anonymous and c.web_user_id not in anon_alias_by_uid:
+        a_key = _anon_key(c)
+        if c.is_anonymous and a_key not in anon_alias_by_key:
             u = c.web_user
             u_tg = int(u.telegram_user_id) if (u and u.telegram_user_id is not None) else None
             if post_tg_uid is not None and u_tg is not None and u_tg == post_tg_uid:
-                anon_alias_by_uid[c.web_user_id] = "Author (OP)"
+                anon_alias_by_key[a_key] = "Author (OP)"
             else:
-                anon_alias_by_uid[c.web_user_id] = f"Anon #{next_anon_num}"
+                anon_alias_by_key[a_key] = f"Anon #{next_anon_num}"
                 next_anon_num += 1
 
     display_name_by_cid: Dict[int, str] = {}
@@ -1062,7 +1066,7 @@ def _serialize_anon_post_comments_thread(
 
     for c in comments:
         if c.is_anonymous:
-            d_name = anon_alias_by_uid.get(c.web_user_id, "Anon")
+            d_name = anon_alias_by_key.get(_anon_key(c), "Anon")
         else:
             u = c.web_user
             is_del = bool(not u or getattr(u, "is_deleted", False))
@@ -1073,11 +1077,15 @@ def _serialize_anon_post_comments_thread(
 
     serialized: List[Dict[str, Any]] = []
     for c in comments:
-        is_mine = bool(current_user_id is not None and int(c.web_user_id) == int(current_user_id))
+        is_mine = bool(
+            current_user_id is not None
+            and c.web_user_id is not None
+            and int(c.web_user_id) == int(current_user_id)
+        )
         can_delete = bool(is_mine or is_admin)
 
         if c.is_anonymous:
-            alias = anon_alias_by_uid.get(c.web_user_id, "Anon")
+            alias = anon_alias_by_key.get(_anon_key(c), "Anon")
             author_id = None
             author_name = alias
             author_avatar = ""
@@ -1238,7 +1246,7 @@ async def delete_anon_post_comment(
     comment = (await session.execute(stmt)).scalar_one_or_none()
     if not comment:
         return False, "not_found"
-    if not is_admin and int(comment.web_user_id) != int(web_user_id):
+    if not is_admin and (comment.web_user_id is None or int(comment.web_user_id) != int(web_user_id)):
         return False, "forbidden"
 
     await session.delete(comment)

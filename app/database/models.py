@@ -762,8 +762,8 @@ class AnonymousPostComment(Base):
     post_id: Mapped[int] = mapped_column(
         Integer, ForeignKey("anonymous_public_posts.id", ondelete="CASCADE"), nullable=False, index=True
     )
-    web_user_id: Mapped[int] = mapped_column(
-        Integer, ForeignKey("web_users.id", ondelete="CASCADE"), nullable=False, index=True
+    web_user_id: Mapped[Optional[int]] = mapped_column(
+        Integer, ForeignKey("web_users.id", ondelete="SET NULL"), nullable=True, index=True
     )
     reply_to_id: Mapped[Optional[int]] = mapped_column(
         Integer, ForeignKey("anonymous_post_comments.id", ondelete="SET NULL"), nullable=True

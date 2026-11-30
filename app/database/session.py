@@ -489,6 +489,11 @@ async def init_db() -> None:
         )
         await conn.execute(
             text(
+                "ALTER TABLE anonymous_post_comments ALTER COLUMN web_user_id DROP NOT NULL;"
+            )
+        )
+        await conn.execute(
+            text(
                 "ALTER TABLE anonymous_public_posts ADD COLUMN IF NOT EXISTS source VARCHAR(24) NOT NULL DEFAULT 'telegram';"
             )
         )

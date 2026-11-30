@@ -2949,7 +2949,11 @@ async def api_create_anon_post_comment(request: web.Request) -> web.Response:
         )
         notified_recipient_ids: Set[int] = {user.id}
 
-        if parent_comment and parent_comment.web_user_id not in notified_recipient_ids:
+        if (
+            parent_comment
+            and parent_comment.web_user_id is not None
+            and parent_comment.web_user_id not in notified_recipient_ids
+        ):
             recip_id = int(parent_comment.web_user_id)
             notified_recipient_ids.add(recip_id)
             notif = await create_user_notification(
