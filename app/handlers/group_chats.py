@@ -271,6 +271,7 @@ async def render_group_browser_for_user(
     user: User,
     page: int = 1,
     selected_category: Optional[str] = None,
+    back_callback: Optional[str] = "menu:root",
 ) -> tuple[str, object]:
     """Fetch paginated eligible groups and return (html_text, inline_keyboard)."""
     clean_cat = (
@@ -298,6 +299,7 @@ async def render_group_browser_for_user(
         page=safe_page,
         total_pages=total_pages,
         selected_category=clean_cat,
+        back_callback=back_callback,
     )
     return text, kb
 

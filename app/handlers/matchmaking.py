@@ -432,7 +432,7 @@ async def handle_report_command(message: Message, bot: Bot, state: FSMContext) -
                 )
                 await message.answer(
                     "🚨 <b>Emergency Safety & Report Shield</b> 🛡️\n"
-                    "━━━━━━━━━━━━━━━━━━━━━━━━━━━━\n"
+                    "━━━━━━━━━━━━━━━━━━━━━━━━━━\n"
                     "Select which partner you would like to report:\n\n"
                     "• <b>Current Active Partner</b>: Disconnect and file report immediately\n"
                     "• <b>Previous Partners</b>: File a report against a past chat\n\n"
@@ -444,7 +444,7 @@ async def handle_report_command(message: Message, bot: Bot, state: FSMContext) -
 
             await message.answer(
                 "🚨 <b>Emergency Safety & Report Shield</b> 🛡️\n"
-                "━━━━━━━━━━━━━━━━━━━━━━━━━━━━\n"
+                "━━━━━━━━━━━━━━━━━━━━━━━━━━\n"
                 "You requested to report your current chat partner.\n\n"
                 "🔒 <b>You are completely safe:</b>\n"
                 "• Your partner <b>CANNOT</b> see your phone number, real name, @username, or profile picture.\n"
@@ -466,7 +466,7 @@ async def handle_report_command(message: Message, bot: Bot, state: FSMContext) -
             )
             await message.answer(
                 "🚨 <b>Report a Recent Partner</b> 🛡️\n"
-                "━━━━━━━━━━━━━━━━━━━━━━━━━━━━\n"
+                "━━━━━━━━━━━━━━━━━━━━━━━━━━\n"
                 "Select which recent chat partner you want to report:\n\n"
                 "🔒 <i>Your identity is 100% private and protected.</i>",
                 reply_markup=kb,
@@ -511,6 +511,7 @@ async def handle_recent_command(message: Message, bot: Bot, state: FSMContext) -
         active_partner_id=partner_id,
         page=1,
         total_pages=total_pages,
+        back_callback="menu:chat",
     )
     await message.answer(
         "📋 <b>Your Recent Chat Partners</b> 🥷\n\n"
@@ -614,6 +615,8 @@ async def handle_search(message: Message, bot: Bot, state: FSMContext) -> None:
         reply_markup=get_search_mode_keyboard(
             current_mode=current_mode,
             is_currently_searching=is_currently_searching,
+            back_callback="menu:chat",
+            back_label="« 1-on-1 Chat",
         ),
         parse_mode="HTML",
     )

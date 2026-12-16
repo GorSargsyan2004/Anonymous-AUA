@@ -39,6 +39,7 @@ logging.getLogger("aiogram.event").setLevel(logging.WARNING)
 async def setup_bot_commands(bot: Bot) -> None:
     """Register public bot menu commands visible to users."""
     commands = [
+        BotCommand(command="menu", description="Open Main Menu & all features 🏠"),
         BotCommand(command="start", description="Start bot / Profile setup"),
         BotCommand(command="search", description="Search for an anonymous partner"),
         BotCommand(command="groups", description="Browse or create anonymous group chats 👥"),

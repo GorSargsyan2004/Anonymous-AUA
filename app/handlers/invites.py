@@ -42,14 +42,18 @@ async def handle_invite_command(message: Message, bot: Bot) -> None:
 
     text = (
         "🔗 <b>Anonymous Chat Invitation Links</b> 🎭\n"
-        "━━━━━━━━━━━━━━━━━━━━━━━━━━━━\n"
+        "━━━━━━━━━━━━━━━━━━━━━━━━━━\n"
         "Invite anyone directly into a private 1-on-1 anonymous chat with you without waiting in the matchmaking queue!\n\n"
         "<b>Choose link type:</b>\n"
         "• <b>⚡ One-Time Invite:</b> Auto-expires immediately after 1 person connects.\n"
         "• <b>♾️ Persistent Invite:</b> Reusable link for your bio, channel, or groups.\n\n"
         "<i>All links can be destroyed/revoked at any time.</i>"
     )
-    kb = get_invite_menu_keyboard(has_active=bool(active_invites))
+    kb = get_invite_menu_keyboard(
+        has_active=bool(active_invites),
+        back_callback="menu:links",
+        back_label="« Inbox & Invites",
+    )
     await message.answer(text, reply_markup=kb, parse_mode="HTML")
 
 
@@ -62,14 +66,18 @@ async def handle_invite_menu_callback(callback: CallbackQuery) -> None:
 
     text = (
         "🔗 <b>Anonymous Chat Invitation Links</b> 🎭\n"
-        "━━━━━━━━━━━━━━━━━━━━━━━━━━━━\n"
+        "━━━━━━━━━━━━━━━━━━━━━━━━━━\n"
         "Invite anyone directly into a private 1-on-1 anonymous chat with you without waiting in the matchmaking queue!\n\n"
         "<b>Choose link type:</b>\n"
         "• <b>⚡ One-Time Invite:</b> Auto-expires immediately after 1 person connects.\n"
         "• <b>♾️ Persistent Invite:</b> Reusable link for your bio, channel, or groups.\n\n"
         "<i>All links can be destroyed/revoked at any time.</i>"
     )
-    kb = get_invite_menu_keyboard(has_active=bool(active_invites))
+    kb = get_invite_menu_keyboard(
+        has_active=bool(active_invites),
+        back_callback="menu:links",
+        back_label="« Inbox & Invites",
+    )
     await callback.message.edit_text(text, reply_markup=kb, parse_mode="HTML")
     await callback.answer()
 
@@ -115,11 +123,11 @@ async def handle_invite_create(callback: CallbackQuery, bot: Bot) -> None:
 
     text = (
         "🎉 <b>Your Chat Invitation Link is Ready!</b> 🎭\n"
-        "━━━━━━━━━━━━━━━━━━━━━━━━━━━━\n"
+        "━━━━━━━━━━━━━━━━━━━━━━━━━━\n"
         f"<b>Type:</b> {type_label}\n\n"
         f"🔗 <b>Invitation Link:</b>\n<code>{link_url}</code>\n\n"
         "☝️ <i>Send this to a friend or post it. Whoever clicks it will instantly connect with you in an anonymous chat!</i>\n"
-        "━━━━━━━━━━━━━━━━━━━━━━━━━━━━\n"
+        "━━━━━━━━━━━━━━━━━━━━━━━━━━\n"
         "🗑️ <i>You can destroy/revoke this link anytime using the button below.</i>"
     )
     kb = get_invite_item_keyboard(invite.invite_code)
@@ -146,7 +154,7 @@ async def handle_invite_list(callback: CallbackQuery, bot: Bot) -> None:
     bot_info = await bot.get_me()
     bot_username = bot_info.username or "aua_anonymous_bot"
 
-    lines = ["📋 <b>Your Active Invitation Links:</b>\n━━━━━━━━━━━━━━━━━━━━━━━━━━━━"]
+    lines = ["📋 <b>Your Active Invitation Links:</b>\n━━━━━━━━━━━━━━━━━━━━━━━━━━"]
     builder = InlineKeyboardBuilder()
 
     for idx, inv in enumerate(active_invites, start=1):
@@ -233,7 +241,7 @@ async def handle_invite_deeplink(
             await state.clear()
             await message.answer(
                 "⚠️ <b>Invitation Expired or Revoked</b>\n"
-                "━━━━━━━━━━━━━━━━━━━━━━━━━━━━\n"
+                "━━━━━━━━━━━━━━━━━━━━━━━━━━\n"
                 "This chat invitation link is invalid, expired, or has already been used by someone else.\n\n"
                 "Send /invite to create your own chat invitation link! 🎭",
                 parse_mode="HTML",
@@ -245,7 +253,7 @@ async def handle_invite_deeplink(
             await state.clear()
             await message.answer(
                 "😄 <b>This is your own invitation link!</b>\n"
-                "━━━━━━━━━━━━━━━━━━━━━━━━━━━━\n"
+                "━━━━━━━━━━━━━━━━━━━━━━━━━━\n"
                 "Send it to a friend or post it in a group so someone else can connect with you!\n\n"
                 "Send /invite to manage your links.",
                 parse_mode="HTML",
@@ -307,7 +315,7 @@ async def handle_invite_deeplink(
             await state.clear()
             await message.answer(
                 "⏳ <b>Host is currently in another chat</b>\n"
-                "━━━━━━━━━━━━━━━━━━━━━━━━━━━━\n"
+                "━━━━━━━━━━━━━━━━━━━━━━━━━━\n"
                 "The creator of this invite link is currently talking to someone else.\n"
                 "We have sent them a notification that you are waiting! Try opening the link again in a few moments.",
                 parse_mode="HTML",
@@ -351,7 +359,7 @@ async def handle_invite_deeplink(
 
     connect_msg_creator = (
         "🎉 <b>Connected via your Invitation Link!</b> 🎭\n"
-        "━━━━━━━━━━━━━━━━━━━━━━━━━━━━\n"
+        "━━━━━━━━━━━━━━━━━━━━━━━━━━\n"
         "Someone clicked your invite link and you are now in a private, anonymous session!\n"
         "Everything you send here will be relayed to your partner.\n\n"
         "⚡ <b>Commands:</b>\n"
@@ -363,7 +371,7 @@ async def handle_invite_deeplink(
 
     connect_msg_guest = (
         "🎉 <b>Connected via Invitation Link!</b> 🎭\n"
-        "━━━━━━━━━━━━━━━━━━━━━━━━━━━━\n"
+        "━━━━━━━━━━━━━━━━━━━━━━━━━━\n"
         "You are now in a private, anonymous session with the link creator!\n"
         "Everything you send here will be relayed to your partner.\n\n"
         "⚡ <b>Commands:</b>\n"

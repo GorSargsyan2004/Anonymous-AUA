@@ -23,6 +23,8 @@ from app.database.session import get_db_session
 from app.keyboards.inline import (
     get_blocklist_keyboard,
     get_delete_me_confirmation_keyboard,
+    get_menu_back_keyboard,
+    get_open_main_menu_keyboard,
     get_orientation_keyboard,
     get_preferences_keyboard,
     get_privacy_back_keyboard,
@@ -146,8 +148,9 @@ async def handle_start(
                 f"🎯 <b>Your Matching Preferences:</b>\n"
                 f"• Target Sexes: <b>{', '.join(p_sexes)}</b>\n"
                 f"• Target Orientations: <b>{', '.join(p_orients)}</b>\n\n"
-                f"💡 <i>Send /help to view all available commands and features.</i>\n\n"
+                f"💡 <i>Tap <b>🏠 Open Main Menu</b> below (or send /menu) to access every feature without memorizing commands!</i>\n\n"
                 f"<i>Ready to meet fellow students? Press /search to start! ×͜×</i>",
+                reply_markup=get_open_main_menu_keyboard("🏠 Open Main Menu"),
                 parse_mode="HTML",
             )
             return
@@ -259,7 +262,13 @@ async def handle_preferences_command(message: Message, state: FSMContext) -> Non
         "• Matches occur when <b>both</b> students' preferences mutually match!\n"
         "• Toggle whether your partner sees when you are typing.\n\n"
         "<i>Toggle checkboxes below and press 'Save Preferences':</i>",
-        reply_markup=get_preferences_keyboard(selected_sexes, selected_orientations, show_typing=show_typing),
+        reply_markup=get_preferences_keyboard(
+            selected_sexes,
+            selected_orientations,
+            show_typing=show_typing,
+            back_callback="menu:settings",
+            back_label="« Back to Settings",
+        ),
         parse_mode="HTML",
     )
 
@@ -300,7 +309,13 @@ async def handle_open_preferences_from_search(callback: CallbackQuery, state: FS
         "• Matches occur when <b>both</b> students' preferences mutually match!\n"
         "• Toggle whether your partner sees when you are typing.\n\n"
         "<i>Toggle checkboxes below and press 'Save Preferences':</i>",
-        reply_markup=get_preferences_keyboard(selected_sexes, selected_orientations, show_typing=show_typing),
+        reply_markup=get_preferences_keyboard(
+            selected_sexes,
+            selected_orientations,
+            show_typing=show_typing,
+            back_callback="menu:act:search",
+            back_label="« Back to Search",
+        ),
         parse_mode="HTML",
     )
     await callback.answer()
@@ -489,10 +504,15 @@ async def handle_preference_toggle(callback: CallbackQuery, state: FSMContext) -
     if category == "typing":
         show_typing = not show_typing
         await state.update_data(pref_show_typing=show_typing)
+        is_onb = bool(data.get("is_onboarding", False))
         try:
             await callback.message.edit_reply_markup(
                 reply_markup=get_preferences_keyboard(
-                    selected_sexes, selected_orientations, show_typing=show_typing
+                    selected_sexes,
+                    selected_orientations,
+                    show_typing=show_typing,
+                    back_callback=None if is_onb else "menu:settings",
+                    back_label="« Back to Settings",
                 )
             )
         except Exception:
@@ -525,10 +545,15 @@ async def handle_preference_toggle(callback: CallbackQuery, state: FSMContext) -
 
     await state.update_data(pref_sexes=selected_sexes, pref_orientations=selected_orientations)
 
+    is_onb = bool(data.get("is_onboarding", False))
     try:
         await callback.message.edit_reply_markup(
             reply_markup=get_preferences_keyboard(
-                selected_sexes, selected_orientations, show_typing=show_typing
+                selected_sexes,
+                selected_orientations,
+                show_typing=show_typing,
+                back_callback=None if is_onb else "menu:settings",
+                back_label="« Back to Settings",
             )
         )
     except Exception:
@@ -642,78 +667,92 @@ async def handle_typing_toggle_command(message: Message) -> None:
         )
 
 
+HELP_GUIDE_TEXT = (
+    "🎭 <b>Anonymous AUA — Help & Commands Guide</b> 🥷\n"
+    "━━━━━━━━━━━━━━━━━━━━━━━━━━\n\n"
+    "🏠 <b>Main Navigation:</b>\n"
+    "• /menu (or /panel) — Open the interactive Main Menu hub (access everything with buttons!)\n\n"
+    "⚡ <b>Core Chat Commands:</b>\n"
+    "• /search — Find an anonymous partner matching your preferences\n"
+    "• /groups (or /rooms) — Browse or create anonymous group chats 👥\n"
+    "• /next — Skip to the next conversation partner\n"
+    "• /stop — End your current chat or leave the search queue\n"
+    "• /pause (or /sleep) — Put chat in Sleep Mode for the night (freezes inactivity up to 24h) 🌙\n"
+    "• /report — Emergency panic button: severs chat, auto-blocks, and accepts evidence 🚨\n"
+    "• /safety — Anti-scam shield, blackmail defense & verifiable privacy facts 🛡️\n\n"
+    "🔗 <b>Anonymous Links, Invites & AUA Hub:</b>\n"
+    "• /link (or /inbox) — Shareable link to receive anonymous questions & media messages 🎭\n"
+    "• /invite (or /chatlink) — Direct invitation link for a 1-on-1 private chat session 👥\n"
+    "• /post — Publish an indexed anonymous post to the AUA Hub website 🌐\n"
+    "• /sync — Sync your personal inbox & verification status with AUA Hub 🔄\n\n"
+    "🔒 <b>Media & Privacy Features:</b>\n"
+    "• /onetime (or /once, /viewonce) — Toggle 15s View-Once mode for outgoing media\n"
+    "  ↳ <i>Tip: You can also send view-once photos/videos anytime by adding <code>#once</code> to the caption or using Telegram's 'Hide with Spoiler'! Media self-destructs after 15s and blocks screenshots/saving.</i>\n"
+    "• /typing — Toggle 'typing...' stealth mode on/off\n"
+    "• /privacy (or /policy, /rules) — Privacy Policy & Community Code of Conduct 📜\n"
+    "• /delete_me — Permanently delete your profile and all stored data 🗑️\n\n"
+    "⚙️ <b>Settings & Partner Management:</b>\n"
+    "• /recent (or /history) — Browse recent partners to rate, change/reset feedback, or report\n"
+    "• /blocklist — View and manage blocked partners with pagination\n"
+    "• /preferences — Customize partner gender and orientation (mutual matching)\n"
+    "• /profile — Update your own sex or sexual orientation\n\n"
+    "💬 <b>In-Chat Interactive Features:</b>\n"
+    "• <b>Native Replies:</b> Swipe right or tap Reply on any message to quote it with a native Telegram bubble.\n"
+    "• <b>Emoji Reactions:</b> React with any emoji (👍, ❤️, 🔥, 😂) to mirror it directly onto your partner's message.\n"
+    "• <b>Live Message Edits:</b> Editing text or captions automatically updates the partner's message in real time.\n"
+    "• <b>Feedback Toolbar:</b> After any chat, use <code>[✏️ Change Rating]</code> to update or <code>[🗑️ Reset / Undo]</code> to completely clear feedback.\n\n"
+    "📊 <b>Campus Info & Feedback:</b>\n"
+    "• /verify — Verify your AUA student email (@edu.aua.am) for a verified student badge 🎓\n"
+    "• /stats (or /stata) — View registered users, active chats, and community demographics\n"
+    "• /suggestion — Submit ideas or suggestions directly to AUA admins\n"
+    "• /help — Show this commands guide\n"
+    "• /cancel — Cancel any active input / action"
+)
+
+SAFETY_GUIDE_TEXT = (
+    "🛡️ <b>Anonymous AUA — Privacy & Safety Shield</b> 🥷\n"
+    "━━━━━━━━━━━━━━━━━━━━━━━━━━\n"
+    "Your safety and peace of mind are our highest priorities. Here is how Anonymous AUA protects you:\n\n"
+    "🔒 <b>1. Zero Identity Exposure:</b>\n"
+    "• <b>No Phone Numbers:</b> Telegram never reveals your phone number or account credentials to partners.\n"
+    "• <b>No Usernames or Profiles:</b> All messages are relayed as anonymous copies stripped of sender metadata.\n"
+    "• <b>No Avatar or Reaction Leaks:</b> When you react with emojis or type, the bot generates the action from its own account.\n"
+    "• <b>No IP Address Sharing:</b> Connections route entirely through Telegram's encrypted data centers. Direct peer-to-peer IP exposure is technically impossible.\n\n"
+    "🔗 <b>2. Automated Link & Anti-Phishing Shield:</b>\n"
+    "• <b>IP-Logger Auto-Block:</b> Any message containing known tracking or IP-logger links (Grabify, 2no.co, IPLogger, etc.) or dangerous executables (.apk, .exe) is <b>instantly blocked and dropped</b>.\n"
+    "• <b>Real-Time Link Unshortening:</b> Shortened links (bit.ly, tinyurl, etc.) are unmasked automatically in real-time to expose hidden traps before delivery.\n"
+    "• <b>Cloudflare Zero-Trust Verification:</b> External domains are verified against Cloudflare's malware and phishing intelligence.\n"
+    "• <b>Suspicious Link Warnings:</b> If a partner sends an external or unfamiliar link, the bot displays a prominent security advisory warning you not to enter credentials or passwords.\n\n"
+    "🎭 <b>3. Spotting Scammer & Blackmailer Bluffs:</b>\n"
+    "• <b>'I know who you are / I tracked your IP':</b> This is a <b>100% fake bluff</b>. Scammers use fear, guesswork (major/dorm floors), and intimidation to trick students.\n"
+    "• <b>'Send money / photos or I will leak':</b> Never comply with blackmailers. Immediately type /report and cut them off.\n\n"
+    "⚡ <b>4. What to do if someone threatens you:</b>\n"
+    "• Type /report — Instantly disconnects, blocks the user, and alerts AUA admins with your evidence (text or screenshots).\n"
+    "• Tap /blocklist — Verify and manage blocked users.\n"
+    "• Use /stop — Terminate the chat at any second.\n"
+    "━━━━━━━━━━━━━━━━━━━━━━━━━━\n"
+    "<i>Have questions or need assistance? Send /suggestion to speak with bot admins.</i>"
+)
+
+
 @router.message(Command("help"))
 async def handle_help_command(message: Message) -> None:
     """Briefly display all available user commands and how to use the bot."""
-    help_text = (
-        "🎭 <b>Anonymous AUA — Help & Commands Guide</b> 🥷\n"
-        "━━━━━━━━━━━━━━━━━━━━━━━━━━\n\n"
-        "⚡ <b>Core Chat Commands:</b>\n"
-        "• /search — Find an anonymous partner matching your preferences\n"
-        "• /next — Skip to the next conversation partner\n"
-        "• /stop — End your current chat or leave the search queue\n"
-        "• /pause (or /sleep) — Put chat in Sleep Mode for the night (freezes inactivity up to 24h) 🌙\n"
-        "• /report — Emergency panic button: severs chat, auto-blocks, and accepts evidence 🚨\n"
-        "• /safety — Anti-scam shield, blackmail defense & verifiable privacy facts 🛡️\n\n"
-        "🔗 <b>Anonymous Links, Invites & AUA Hub:</b>\n"
-        "• /link (or /inbox) — Shareable link to receive anonymous questions & media messages 🎭\n"
-        "• /invite (or /chatlink) — Direct invitation link for a 1-on-1 private chat session 👥\n"
-        "• /post — Publish an indexed anonymous post to the AUA Hub website 🌐\n"
-        "• /sync — Sync your personal inbox & verification status with AUA Hub 🔄\n\n"
-        "🔒 <b>Media & Privacy Features:</b>\n"
-        "• /onetime (or /once, /viewonce) — Toggle 15s View-Once mode for outgoing media\n"
-        "  ↳ <i>Tip: You can also send view-once photos/videos anytime by adding <code>#once</code> to the caption or using Telegram's 'Hide with Spoiler'! Media self-destructs after 15s and blocks screenshots/saving.</i>\n"
-        "• /typing — Toggle 'typing...' stealth mode on/off\n"
-        "• /privacy (or /policy, /rules) — Privacy Policy & Community Code of Conduct 📜\n"
-        "• /delete_me — Permanently delete your profile and all stored data 🗑️\n\n"
-        "⚙️ <b>Settings & Partner Management:</b>\n"
-        "• /recent (or /history) — Browse recent partners to rate, change/reset feedback, or report\n"
-        "• /blocklist — View and manage blocked partners with pagination\n"
-        "• /preferences — Customize partner gender and orientation (mutual matching)\n"
-        "• /profile — Update your own sex or sexual orientation\n\n"
-        "💬 <b>In-Chat Interactive Features:</b>\n"
-        "• <b>Native Replies:</b> Swipe right or tap Reply on any message to quote it with a native Telegram bubble.\n"
-        "• <b>Emoji Reactions:</b> React with any emoji (👍, ❤️, 🔥, 😂) to mirror it directly onto your partner's message.\n"
-        "• <b>Live Message Edits:</b> Editing text or captions automatically updates the partner's message in real time.\n"
-        "• <b>Feedback Toolbar:</b> After any chat, use <code>[✏️ Change Rating]</code> to update or <code>[🗑️ Reset / Undo]</code> to completely clear feedback.\n\n"
-        "📊 <b>Campus Info & Feedback:</b>\n"
-        "• /verify — Verify your AUA student email (@edu.aua.am) for a verified student badge 🎓\n"
-        "• /stats (or /stata) — View registered users, active chats, and community demographics\n"
-        "• /suggestion — Submit ideas or suggestions directly to AUA admins\n"
-        "• /help — Show this commands guide\n"
-        "• /cancel — Cancel any active input / action"
+    await message.answer(
+        HELP_GUIDE_TEXT,
+        reply_markup=get_menu_back_keyboard("menu:info", "« Stats & Help"),
+        parse_mode="HTML",
     )
-    await message.answer(help_text, parse_mode="HTML")
 
 
 @router.message(Command("safety"))
 async def handle_safety_command(message: Message) -> None:
     """Display comprehensive security, anti-scam, and blackmail protection facts."""
-    safety_text = (
-        "🛡️ <b>Anonymous AUA — Privacy & Safety Shield</b> 🥷\n"
-        "━━━━━━━━━━━━━━━━━━━━━━━━━━\n"
-        "Your safety and peace of mind are our highest priorities. Here is how Anonymous AUA protects you:\n\n"
-        "🔒 <b>1. Zero Identity Exposure:</b>\n"
-        "• <b>No Phone Numbers:</b> Telegram never reveals your phone number or account credentials to partners.\n"
-        "• <b>No Usernames or Profiles:</b> All messages are relayed as anonymous copies stripped of sender metadata.\n"
-        "• <b>No Avatar or Reaction Leaks:</b> When you react with emojis or type, the bot generates the action from its own account.\n"
-        "• <b>No IP Address Sharing:</b> Connections route entirely through Telegram's encrypted data centers. Direct peer-to-peer IP exposure is technically impossible.\n\n"
-        "🔗 <b>2. Automated Link & Anti-Phishing Shield:</b>\n"
-        "• <b>IP-Logger Auto-Block:</b> Any message containing known tracking or IP-logger links (Grabify, 2no.co, IPLogger, etc.) or dangerous executables (.apk, .exe) is <b>instantly blocked and dropped</b>.\n"
-        "• <b>Real-Time Link Unshortening:</b> Shortened links (bit.ly, tinyurl, etc.) are unmasked automatically in real-time to expose hidden traps before delivery.\n"
-        "• <b>Cloudflare Zero-Trust Verification:</b> External domains are verified against Cloudflare's malware and phishing intelligence.\n"
-        "• <b>Suspicious Link Warnings:</b> If a partner sends an external or unfamiliar link, the bot displays a prominent security advisory warning you not to enter credentials or passwords.\n\n"
-        "🎭 <b>3. Spotting Scammer & Blackmailer Bluffs:</b>\n"
-        "• <b>'I know who you are / I tracked your IP':</b> This is a <b>100% fake bluff</b>. Scammers use fear, guesswork (major/dorm floors), and intimidation to trick students.\n"
-        "• <b>'Send money / photos or I will leak':</b> Never comply with blackmailers. Immediately type /report and cut them off.\n\n"
-        "⚡ <b>4. What to do if someone threatens you:</b>\n"
-        "• Type /report — Instantly disconnects, blocks the user, and alerts AUA admins with your evidence (text or screenshots).\n"
-        "• Tap /blocklist — Verify and manage blocked users.\n"
-        "• Use /stop — Terminate the chat at any second.\n"
-        "━━━━━━━━━━━━━━━━━━━━━━━━━━\n"
-        "<i>Have questions or need assistance? Send /suggestion to speak with bot admins.</i>"
+    await message.answer(
+        SAFETY_GUIDE_TEXT,
+        reply_markup=get_menu_back_keyboard("menu:info", "« Stats & Help"),
+        parse_mode="HTML",
     )
-    await message.answer(safety_text, parse_mode="HTML")
 
 
 PRIVACY_OVERVIEW_TEXT = (
@@ -791,7 +830,7 @@ async def handle_privacy_command(message: Message) -> None:
     """Display comprehensive Privacy Policy and Community Code of Conduct."""
     await message.answer(
         PRIVACY_OVERVIEW_TEXT,
-        reply_markup=get_privacy_menu_keyboard(),
+        reply_markup=get_privacy_menu_keyboard(back_callback="menu:info", back_label="« Stats & Help"),
         parse_mode="HTML",
     )
 
@@ -804,7 +843,7 @@ async def handle_privacy_view_callback(callback: CallbackQuery) -> None:
     if view_type == "menu":
         await callback.message.edit_text(
             PRIVACY_OVERVIEW_TEXT,
-            reply_markup=get_privacy_menu_keyboard(),
+            reply_markup=get_privacy_menu_keyboard(back_callback="menu:info", back_label="« Stats & Help"),
             parse_mode="HTML",
         )
     elif view_type == "data":
@@ -921,7 +960,11 @@ async def handle_user_stats(message: Message) -> None:
         "━━━━━━━━━━━━━━━━━━━━\n"
         "🎭 <i>American University of Armenia • Anonymous Network</i>"
     )
-    await message.answer(stats_text, parse_mode="HTML")
+    await message.answer(
+        stats_text,
+        reply_markup=get_menu_back_keyboard("menu:info", "« Stats & Help"),
+        parse_mode="HTML",
+    )
 
 
 @router.message(Command("blocklist"))
@@ -937,12 +980,19 @@ async def handle_blocklist_command(message: Message) -> None:
             "You haven't blocked any partners or closed any chapters.\n"
             "After stopping any conversation, you can choose to pause or close the chapter on good chats, "
             "or prevent rematches for 1 day, 3 days, 1 week, or permanently.",
+            reply_markup=get_menu_back_keyboard("menu:settings", "« Settings"),
             parse_mode="HTML",
         )
         return
 
     total_pages = math.ceil(total_count / 5)
-    reply_markup = get_blocklist_keyboard(blocks, page=1, total_pages=total_pages)
+    reply_markup = get_blocklist_keyboard(
+        blocks,
+        page=1,
+        total_pages=total_pages,
+        back_callback="menu:settings",
+        back_label="« Settings",
+    )
 
     await message.answer(
         f"📋 <b>Match Restrictions & Chapters ({total_count} total):</b>\n\n"

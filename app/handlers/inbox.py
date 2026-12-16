@@ -90,17 +90,28 @@ async def handle_link_command(message: Message, bot: Bot) -> None:
             "🎭 <b>Receive anonymous messages & questions!</b>\n\n"
             f"🔗 <b>Your personal link:</b>\n<code>{link_url}</code>\n\n"
             "☝️ <i>Post this link in your Telegram bio, channel, or Instagram stories!</i>\n"
-            "━━━━━━━━━━━━━━━━━━━━━━━━━━━━\n"
+            "━━━━━━━━━━━━━━━━━━━━━━━━━━\n"
             "🗑️ <i>Want to deactivate this link? Use the button below to destroy it.</i>"
         )
-        kb = get_inbox_owner_keyboard(has_active_link=True, token=active_inbox.token, bot_username=bot_username)
+        kb = get_inbox_owner_keyboard(
+            has_active_link=True,
+            token=active_inbox.token,
+            bot_username=bot_username,
+            back_callback="menu:links",
+            back_label="« Inbox & Invites",
+        )
     else:
         text = (
             "🎭 <b>Receive anonymous messages & questions!</b>\n\n"
             "You don't currently have an active anonymous inbox link.\n\n"
             "Tap <b>➕ Generate New Link</b> below to get your personal link and start receiving anonymous messages!"
         )
-        kb = get_inbox_owner_keyboard(has_active_link=False, bot_username=bot_username)
+        kb = get_inbox_owner_keyboard(
+            has_active_link=False,
+            bot_username=bot_username,
+            back_callback="menu:links",
+            back_label="« Inbox & Invites",
+        )
 
     await message.answer(text, reply_markup=kb, parse_mode="HTML")
 
@@ -120,10 +131,16 @@ async def handle_inbox_generate(callback: CallbackQuery, bot: Bot) -> None:
         "🎭 <b>Receive anonymous messages & questions!</b>\n\n"
         f"🔗 <b>Your personal link:</b>\n<code>{link_url}</code>\n\n"
         "☝️ <i>Post this link in your Telegram bio, channel, or Instagram stories!</i>\n"
-        "━━━━━━━━━━━━━━━━━━━━━━━━━━━━\n"
+        "━━━━━━━━━━━━━━━━━━━━━━━━━━\n"
         "🗑️ <i>Want to deactivate this link? Use the button below to destroy it.</i>"
     )
-    kb = get_inbox_owner_keyboard(has_active_link=True, token=inbox.token, bot_username=bot_username)
+    kb = get_inbox_owner_keyboard(
+        has_active_link=True,
+        token=inbox.token,
+        bot_username=bot_username,
+        back_callback="menu:links",
+        back_label="« Inbox & Invites",
+    )
     await callback.message.edit_text(text, reply_markup=kb, parse_mode="HTML")
     await callback.answer("New anonymous link generated!")
 
@@ -140,11 +157,16 @@ async def handle_inbox_destroy(callback: CallbackQuery, bot: Bot) -> None:
 
     text = (
         "🗑️ <b>Anonymous Link Destroyed!</b>\n"
-        "━━━━━━━━━━━━━━━━━━━━━━━━━━━━\n"
+        "━━━━━━━━━━━━━━━━━━━━━━━━━━\n"
         "Your previous link has been permanently deactivated. Anyone opening it will no longer be able to message you.\n\n"
         "Tap <b>➕ Generate New Link</b> whenever you wish to create a fresh one!"
     )
-    kb = get_inbox_owner_keyboard(has_active_link=False, bot_username=bot_username)
+    kb = get_inbox_owner_keyboard(
+        has_active_link=False,
+        bot_username=bot_username,
+        back_callback="menu:links",
+        back_label="« Inbox & Invites",
+    )
     await callback.message.edit_text(text, reply_markup=kb, parse_mode="HTML")
     await callback.answer("Link destroyed.", show_alert=True)
 
@@ -167,7 +189,7 @@ async def handle_inbox_deeplink(
             await state.clear()
             await message.answer(
                 "⚠️ <b>Link Expired or Deactivated</b>\n"
-                "━━━━━━━━━━━━━━━━━━━━━━━━━━━━\n"
+                "━━━━━━━━━━━━━━━━━━━━━━━━━━\n"
                 "The owner has destroyed or deactivated this anonymous message link.\n\n"
                 "Send /link to generate your own anonymous inbox! 🎭",
                 parse_mode="HTML",
@@ -178,7 +200,7 @@ async def handle_inbox_deeplink(
             await state.clear()
             await message.answer(
                 "😄 <b>This is your own anonymous link!</b>\n"
-                "━━━━━━━━━━━━━━━━━━━━━━━━━━━━\n"
+                "━━━━━━━━━━━━━━━━━━━━━━━━━━\n"
                 "Share it on your social media, Telegram bio, or stories so people can send you anonymous questions and messages!\n\n"
                 "Send /link to view or manage your link.",
                 parse_mode="HTML",
@@ -190,7 +212,7 @@ async def handle_inbox_deeplink(
             await state.clear()
             await message.answer(
                 "⚠️ <b>Unavailable</b>\n"
-                "━━━━━━━━━━━━━━━━━━━━━━━━━━━━\n"
+                "━━━━━━━━━━━━━━━━━━━━━━━━━━\n"
                 "You cannot send anonymous messages to this user right now.",
                 parse_mode="HTML",
             )
@@ -205,7 +227,7 @@ async def handle_inbox_deeplink(
             await state.clear()
             await message.answer(
                 f"⏳ <b>Cooldown Active (20 min)</b>\n"
-                "━━━━━━━━━━━━━━━━━━━━━━━━━━━━\n"
+                "━━━━━━━━━━━━━━━━━━━━━━━━━━\n"
                 "You recently sent an anonymous message to this student.\n"
                 f"To prevent spam, please wait <b>{mins} minute(s)</b> before sending another message.",
                 parse_mode="HTML",
@@ -218,7 +240,7 @@ async def handle_inbox_deeplink(
 
     prompt = (
         "🎭 <b>Send an Anonymous Message!</b>\n"
-        "━━━━━━━━━━━━━━━━━━━━━━━━━━━━\n"
+        "━━━━━━━━━━━━━━━━━━━━━━━━━━\n"
         "Write your secret message, confession, or question below.\n"
         "You can send <b>text, a photo, or a voice message</b>!\n\n"
         "🔒 <i>100% Anonymous: The recipient will never know who sent it.</i>\n\n"
@@ -389,10 +411,10 @@ async def handle_inbox_message_submission(message: Message, bot: Bot, state: FSM
     keyboard = get_inbox_message_keyboard(inbox_msg.thread_token)
     header = (
         "📬 <b>New Anonymous Message!</b> 🎭\n"
-        "━━━━━━━━━━━━━━━━━━━━━━━━━━━━\n"
+        "━━━━━━━━━━━━━━━━━━━━━━━━━━\n"
     )
     footer = (
-        "\n━━━━━━━━━━━━━━━━━━━━━━━━━━━━\n"
+        "\n━━━━━━━━━━━━━━━━━━━━━━━━━━\n"
         f"✨ <b>Sender:</b> {badge}\n"
         "🕒 <i>Just now</i>"
     )
@@ -543,8 +565,8 @@ async def handle_inbox_reply_submit(message: Message, bot: Bot, state: FSMContex
         else "📬 <b>Follow-up from Anonymous Sender:</b> 💬"
     )
 
-    header = f"{header_label}\n━━━━━━━━━━━━━━━━━━━━━━━━━━━━\n"
-    footer = "\n━━━━━━━━━━━━━━━━━━━━━━━━━━━━"
+    header = f"{header_label}\n━━━━━━━━━━━━━━━━━━━━━━━━━━\n"
+    footer = "\n━━━━━━━━━━━━━━━━━━━━━━━━━━"
 
     try:
         if message.text:
@@ -670,7 +692,7 @@ async def handle_inbox_report_prompt(callback: CallbackQuery) -> None:
     thread_token = callback.data.split(":")[1]
     await callback.message.reply(
         "🚨 <b>Report Anonymous Message to AI Moderator?</b>\n"
-        "━━━━━━━━━━━━━━━━━━━━━━━━━━━━\n"
+        "━━━━━━━━━━━━━━━━━━━━━━━━━━\n"
         "The automated Gemini AI Moderator will review this message against AUA Community Code of Conduct & Anti-Doxxing rules.\n\n"
         "⚖️ <b>Accountability & Rules:</b>\n"
         "• Evaluates harassment, death threats, doxxing, hate speech, or unsolicited NSFW.\n"
@@ -787,7 +809,7 @@ async def handle_inbox_report_do(callback: CallbackQuery, bot: Bot) -> None:
 
             admin_alert = (
                 "🚨 <b>CRITICAL SAFETY ALERT: TIER 3 ILLEGAL CONTENT IN INBOX!</b> ⚠️\n"
-                "━━━━━━━━━━━━━━━━━━━━━━━━━━━━\n"
+                "━━━━━━━━━━━━━━━━━━━━━━━━━━\n"
                 f"• <b>Report ID:</b> #{report.id}\n"
                 f"• <b>Thread Token:</b> <code>{thread_token}</code>\n"
                 f"• <b>Perpetrator:</b> {verdict.illegal_perpetrator}\n"
@@ -795,7 +817,7 @@ async def handle_inbox_report_do(callback: CallbackQuery, bot: Bot) -> None:
                 f"• <b>Reporter:</b> {reporter_un} (<code>{reporter_id}</code>)\n"
                 f"• <b>Category:</b> {verdict.severity_category}\n"
                 f"• <b>Summary:</b> {html.escape(verdict.anonymized_summary)}\n"
-                "━━━━━━━━━━━━━━━━━━━━━━━━━━━━\n"
+                "━━━━━━━━━━━━━━━━━━━━━━━━━━\n"
                 "<i>Offender account has been permanently banned from Anonymous AUA.</i>"
             )
             for admin_id in settings.ADMIN_IDS:
@@ -832,11 +854,11 @@ async def handle_inbox_report_do(callback: CallbackQuery, bot: Bot) -> None:
 
     summary_text = (
         "🛡️ <b>Report Evaluated by AI Moderator</b>\n"
-        "━━━━━━━━━━━━━━━━━━━━━━━━━━━━\n"
+        "━━━━━━━━━━━━━━━━━━━━━━━━━━\n"
         f"• <b>Verdict:</b> {guilty_desc}\n"
         f"• <b>Category:</b> {verdict.severity_category}\n"
         f"• <b>Summary:</b> <i>\"{html.escape(verdict.anonymized_summary)}\"</i>\n"
-        "━━━━━━━━━━━━━━━━━━━━━━━━━━━━\n"
+        "━━━━━━━━━━━━━━━━━━━━━━━━━━\n"
         "🔒 <b>Action Taken:</b> The sender has been blocked from your anonymous inbox."
     )
     await callback.message.edit_text(summary_text, parse_mode="HTML")

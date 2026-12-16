@@ -8,6 +8,7 @@ from app.handlers.group_chats import router as group_chats_router
 from app.handlers.inbox import router as inbox_router
 from app.handlers.invites import router as invites_router
 from app.handlers.matchmaking import router as matchmaking_router
+from app.handlers.menu import router as menu_router
 from app.handlers.start import router as start_router
 from app.handlers.verification import router as verification_router
 from app.handlers.web_bridge import router as web_bridge_router
@@ -19,16 +20,18 @@ def register_handlers(dp: Dispatcher) -> None:
     Order is critical:
     1. admin_router (handles admin commands and report actions)
     2. start_router (handles onboarding commands and callback queries)
-    3. inbox_router (handles /link personal inbox and two-way replies)
-    4. invites_router (handles /invite direct chat links)
-    5. verification_router (handles /verify email confirmation flow)
-    6. web_bridge_router (handles /post and /sync for AUA Hub website)
-    7. group_chats_router (handles /groups, /rooms, /leave, /members, group creation & reporting)
-    8. feedback_router (handles ratings and report reason input)
-    9. matchmaking_router (handles /search, /stop, /next, and anonymous message relay fallback)
+    3. menu_router (handles /menu, /panel root hub and hierarchical sub-menus)
+    4. inbox_router (handles /link personal inbox and two-way replies)
+    5. invites_router (handles /invite direct chat links)
+    6. verification_router (handles /verify email confirmation flow)
+    7. web_bridge_router (handles /post and /sync for AUA Hub website)
+    8. group_chats_router (handles /groups, /rooms, /leave, /members, group creation & reporting)
+    9. feedback_router (handles ratings and report reason input)
+    10. matchmaking_router (handles /search, /stop, /next, and anonymous message relay fallback)
     """
     dp.include_router(admin_router)
     dp.include_router(start_router)
+    dp.include_router(menu_router)
     dp.include_router(inbox_router)
     dp.include_router(invites_router)
     dp.include_router(verification_router)

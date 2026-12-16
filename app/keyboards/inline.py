@@ -31,6 +31,8 @@ def get_preferences_keyboard(
     selected_sexes: Sequence[str],
     selected_orientations: Sequence[str],
     show_typing: bool = True,
+    back_callback: Optional[str] = None,
+    back_label: str = "« Back to Settings",
 ) -> InlineKeyboardMarkup:
     """Return inline keyboard with checkboxes for matching preferences and typing status.
 
@@ -71,13 +73,19 @@ def get_preferences_keyboard(
 
     # Action / Save button
     builder.button(text="💾 Save Preferences", callback_data="pref_save")
-    builder.adjust(2, 2, 2, 1, 1)
+    if back_callback:
+        builder.button(text=back_label, callback_data=back_callback)
+        builder.adjust(2, 2, 2, 1, 1, 1)
+    else:
+        builder.adjust(2, 2, 2, 1, 1)
     return builder.as_markup()
 
 
 def get_search_mode_keyboard(
     current_mode: Optional[str] = None,
     is_currently_searching: bool = False,
+    back_callback: Optional[str] = None,
+    back_label: str = "🏠 Main Menu",
 ) -> InlineKeyboardMarkup:
     """Return inline keyboard for selecting the matchmaking search mode on /search."""
     norm = (current_mode or "").strip().lower()
@@ -95,11 +103,18 @@ def get_search_mode_keyboard(
 
     builder.button(text="👥 Group chats", callback_data="search_open_groups")
     builder.button(text="🛠️ Edit /preferences", callback_data="search_open_prefs")
+    pattern = [1, 1, 1, 1, 1]
     if is_currently_searching:
         builder.button(text="🛑 Cancel Search", callback_data="search_stop_queue")
-        builder.adjust(1, 1, 1, 1, 1, 2)
+        pattern.append(2)
     else:
-        builder.adjust(1, 1, 1, 1, 1, 1)
+        pattern.append(1)
+
+    if back_callback:
+        builder.button(text=back_label, callback_data=back_callback)
+        pattern.append(1)
+
+    builder.adjust(*pattern)
     return builder.as_markup()
 
 
@@ -165,6 +180,7 @@ def get_recent_partners_keyboard(
     page: int = 1,
     total_pages: int = 1,
     page_size: int = 5,
+    back_callback: Optional[str] = None,
 ) -> InlineKeyboardMarkup:
     """Return inline keyboard listing recent partners for feedback/reporting with pagination."""
     builder = InlineKeyboardBuilder()
@@ -212,8 +228,13 @@ def get_recent_partners_keyboard(
         builder.button(text="[>]", callback_data=next_data)
         adjust_pattern.append(3)
 
-    builder.button(text="🔙 Close", callback_data="past_partner_close")
-    adjust_pattern.append(1)
+    if back_callback:
+        builder.button(text="« 1-on-1 Chat", callback_data=back_callback)
+        builder.button(text="🏠 Main Menu", callback_data="menu:root")
+        adjust_pattern.append(2)
+    else:
+        builder.button(text="🔙 Close", callback_data="past_partner_close")
+        adjust_pattern.append(1)
 
     builder.adjust(*adjust_pattern)
     return builder.as_markup()
@@ -293,7 +314,13 @@ def get_sunset_duration_keyboard(session_id: int, partner_id: int) -> InlineKeyb
     return builder.as_markup()
 
 
-def get_blocklist_keyboard(blocks: list, page: int, total_pages: int) -> InlineKeyboardMarkup:
+def get_blocklist_keyboard(
+    blocks: list,
+    page: int,
+    total_pages: int,
+    back_callback: Optional[str] = None,
+    back_label: str = "« Back",
+) -> InlineKeyboardMarkup:
     """Return inline keyboard rendering blocked partners as date buttons with [<] [2/3] [>] pagination."""
     builder = InlineKeyboardBuilder()
     now = datetime.now(timezone.utc)
@@ -340,6 +367,14 @@ def get_blocklist_keyboard(blocks: list, page: int, total_pages: int) -> InlineK
         builder.button(text=f"[{page}/{total_pages}]", callback_data="bl_noop")
         builder.button(text="[>]", callback_data=next_data)
         adjust_pattern.append(3)
+
+    if back_callback:
+        builder.button(text=back_label, callback_data=back_callback)
+        if back_callback != "menu:root":
+            builder.button(text="🏠 Main Menu", callback_data="menu:root")
+            adjust_pattern.append(2)
+        else:
+            adjust_pattern.append(1)
 
     builder.adjust(*adjust_pattern)
     return builder.as_markup()
@@ -470,9 +505,12 @@ def get_inbox_owner_keyboard(
     has_active_link: bool,
     token: Optional[str] = None,
     bot_username: str = "aua_anonymous_bot",
+    back_callback: Optional[str] = None,
+    back_label: str = "« Inbox & Invites",
 ) -> InlineKeyboardMarkup:
     """Return management keyboard for personal anonymous inbox link."""
     builder = InlineKeyboardBuilder()
+    pattern: List[int] = []
     if has_active_link and token:
         share_url = (
             f"https://t.me/share/url?url=https://t.me/{bot_username}?start=msg_{token}"
@@ -480,10 +518,20 @@ def get_inbox_owner_keyboard(
         )
         builder.button(text="📤 Share Link", url=share_url)
         builder.button(text="🗑️ Destroy & Deactivate Link", callback_data="inbox_destroy")
-        builder.adjust(1, 1)
+        pattern.extend([1, 1])
     else:
         builder.button(text="➕ Generate New Link", callback_data="inbox_generate")
-        builder.adjust(1)
+        pattern.append(1)
+
+    if back_callback:
+        builder.button(text=back_label, callback_data=back_callback)
+        if back_callback != "menu:root":
+            builder.button(text="🏠 Main Menu", callback_data="menu:root")
+            pattern.append(2)
+        else:
+            pattern.append(1)
+
+    builder.adjust(*pattern)
     return builder.as_markup()
 
 
@@ -543,16 +591,27 @@ def get_inbox_prompt_keyboard() -> InlineKeyboardMarkup:
 # Direct Chat Invitation Links (/invite) Keyboards
 # ==============================================================================
 
-def get_invite_menu_keyboard(has_active: bool = False) -> InlineKeyboardMarkup:
+def get_invite_menu_keyboard(
+    has_active: bool = False,
+    back_callback: Optional[str] = None,
+    back_label: str = "« Inbox & Invites",
+) -> InlineKeyboardMarkup:
     """Return menu to create one-time or persistent direct chat invites."""
     builder = InlineKeyboardBuilder()
     builder.button(text="⚡ Create One-Time Invite", callback_data="invite_create:one_time")
     builder.button(text="♾️ Create Persistent Invite", callback_data="invite_create:persistent")
+    pattern = [1, 1]
     if has_active:
         builder.button(text="📋 My Active Invites", callback_data="invite_list")
-        builder.adjust(1, 1, 1)
-    else:
-        builder.adjust(1, 1)
+        pattern.append(1)
+    if back_callback:
+        builder.button(text=back_label, callback_data=back_callback)
+        if back_callback != "menu:root":
+            builder.button(text="🏠 Main Menu", callback_data="menu:root")
+            pattern = [1, 1, 2, 2]
+        else:
+            pattern = [1, 1, 2, 1]
+    builder.adjust(*pattern)
     return builder.as_markup()
 
 
@@ -569,14 +628,25 @@ def get_invite_item_keyboard(invite_code: str) -> InlineKeyboardMarkup:
 # Privacy Policy & Data Deletion Keyboards
 # ==============================================================================
 
-def get_privacy_menu_keyboard() -> InlineKeyboardMarkup:
+def get_privacy_menu_keyboard(
+    back_callback: Optional[str] = None,
+    back_label: str = "« Stats & Help",
+) -> InlineKeyboardMarkup:
     """Return navigation keyboard for the Privacy Policy sections."""
     builder = InlineKeyboardBuilder()
     builder.button(text="🛡️ 1. Anonymity & Data", callback_data="privacy_view:data")
     builder.button(text="⚖️ 2. Code of Conduct & Rules", callback_data="privacy_view:rules")
     builder.button(text="📖 Read Full Policy", callback_data="privacy_view:full")
     builder.button(text="🗑️ Delete My Data (/delete_me)", callback_data="delete_me_prompt")
-    builder.adjust(1, 1, 1, 1)
+    pattern = [1, 1, 1, 1]
+    if back_callback:
+        builder.button(text=back_label, callback_data=back_callback)
+        if back_callback != "menu:root":
+            builder.button(text="🏠 Main Menu", callback_data="menu:root")
+            pattern = [1, 1, 2, 2]
+        else:
+            pattern = [1, 1, 2, 1]
+    builder.adjust(*pattern)
     return builder.as_markup()
 
 
@@ -622,6 +692,8 @@ def get_group_browser_keyboard(
     page: int = 1,
     total_pages: int = 1,
     selected_category: Optional[str] = None,
+    back_callback: Optional[str] = None,
+    back_label: str = "🏠 Main Menu",
 ) -> InlineKeyboardMarkup:
     """Return paginated group chat list keyboard (max 5 groups/page).
 
@@ -670,6 +742,10 @@ def get_group_browser_keyboard(
         builder.button(text=cat_btn_label, callback_data="grp_cat_menu")
         builder.button(text="🔄 Refresh", callback_data=f"grp_refresh:1{cat_suffix}")
         adjust_pattern.append(3)
+
+    if back_callback:
+        builder.button(text=back_label, callback_data=back_callback)
+        adjust_pattern.append(1)
 
     builder.adjust(*adjust_pattern)
     return builder.as_markup()
@@ -946,6 +1022,199 @@ def get_group_report_reasons_keyboard(
             callback_data=f"grp_rep_reason:{group_id}:{target_user_id}:{key}",
         )
     builder.button(text="Cancel", callback_data="grp_rep_cancel")
+    builder.adjust(2, 2, 1, 1)
+    return builder.as_markup()
+
+
+# ==============================================================================
+# Root Main Menu (/menu, /panel) & Hierarchical Sub-Menu Tree Keyboards
+# ==============================================================================
+
+def get_open_main_menu_keyboard(label: str = "🏠 Main Menu") -> InlineKeyboardMarkup:
+    """Return a single-button keyboard that opens the root Main Menu."""
+    builder = InlineKeyboardBuilder()
+    builder.button(text=label, callback_data="menu:root")
+    builder.adjust(1)
+    return builder.as_markup()
+
+
+def get_menu_back_keyboard(
+    back_callback: str = "menu:root",
+    back_label: str = "« Back",
+    include_home: bool = True,
+) -> InlineKeyboardMarkup:
+    """Return consistent tree back-navigation keyboard for leaf screens."""
+    builder = InlineKeyboardBuilder()
+    builder.button(text=back_label, callback_data=back_callback)
+    if include_home and back_callback != "menu:root":
+        builder.button(text="🏠 Main Menu", callback_data="menu:root")
+        builder.adjust(2)
+    else:
+        builder.adjust(1)
+    return builder.as_markup()
+
+
+def get_main_menu_keyboard(
+    in_1on1: bool = False,
+    is_searching: bool = False,
+    active_group_id: Optional[int] = None,
+    is_group_muted: bool = False,
+    is_onetime: bool = False,
+) -> InlineKeyboardMarkup:
+    """Return the root Main Menu (/menu, /panel) with context-aware live controls + 6 core hubs."""
+    builder = InlineKeyboardBuilder()
+    pattern: List[int] = []
+
+    if in_1on1:
+        builder.button(text="⏭️ Next Partner", callback_data="menu:act:chat_next")
+        builder.button(text="🛑 End Chat", callback_data="menu:act:chat_stop")
+        pattern.append(2)
+
+        onetime_label = "🔒 View-Once: ON" if is_onetime else "🔓 View-Once: OFF"
+        builder.button(text="🌙 Pause / Sleep", callback_data="menu:act:chat_pause")
+        builder.button(text=onetime_label, callback_data="menu:act:toggle_onetime:root")
+        pattern.append(2)
+
+        builder.button(text="🚨 Report Partner", callback_data="menu:act:chat_report")
+        pattern.append(1)
+    elif active_group_id is not None:
+        builder.button(text="👥 Members", callback_data="menu:act:grp_members")
+        builder.button(text="📜 Catch Up (Last 5)", callback_data="menu:act:grp_catchup")
+        pattern.append(2)
+
+        builder.button(text="🎲 Icebreaker", callback_data="menu:act:grp_icebreaker")
+        builder.button(text="🔗 Share Link", callback_data="menu:act:grp_share")
+        pattern.append(2)
+
+        mute_label = "🔔 Unmute Room" if is_group_muted else "🔕 Mute Room"
+        builder.button(text="📌 Set Topic", callback_data="menu:act:grp_topic")
+        builder.button(text=mute_label, callback_data="menu:act:grp_mute_toggle")
+        pattern.append(2)
+
+        builder.button(text="📊 Create Poll", callback_data="menu:act:grp_poll_help")
+        builder.button(text="🚨 Report Member", callback_data="menu:act:grp_report")
+        pattern.append(2)
+
+        builder.button(text="👋 Leave Group", callback_data="menu:act:grp_leave")
+        pattern.append(1)
+    elif is_searching:
+        builder.button(text="🛑 Cancel Search Queue", callback_data="menu:act:search_cancel")
+        pattern.append(1)
+
+    # Core 6-hub navigation tree (2 per row)
+    builder.button(text="💬 1-on-1 Chat", callback_data="menu:chat")
+    builder.button(text="👥 Group Chats", callback_data="menu:groups")
+    pattern.append(2)
+
+    builder.button(text="🎭 Inbox & Invites", callback_data="menu:links")
+    builder.button(text="🌐 AUA Hub Web", callback_data="menu:web")
+    pattern.append(2)
+
+    builder.button(text="⚙️ Profile & Settings", callback_data="menu:settings")
+    builder.button(text="📊 Stats & Help", callback_data="menu:info")
+    pattern.append(2)
+
+    builder.adjust(*pattern)
+    return builder.as_markup()
+
+
+def get_menu_chat_keyboard(
+    in_1on1: bool = False,
+    is_searching: bool = False,
+    is_onetime: bool = False,
+) -> InlineKeyboardMarkup:
+    """Return the 1-on-1 Chat sub-menu keyboard."""
+    builder = InlineKeyboardBuilder()
+    pattern: List[int] = []
+
+    if in_1on1:
+        builder.button(text="⏭️ Next Partner", callback_data="menu:act:chat_next")
+        builder.button(text="🛑 End Chat", callback_data="menu:act:chat_stop")
+        pattern.append(2)
+        builder.button(text="🌙 Pause / Sleep", callback_data="menu:act:chat_pause")
+        builder.button(text="🚨 Report Partner", callback_data="menu:act:chat_report")
+        pattern.append(2)
+    elif is_searching:
+        builder.button(text="🛑 Cancel Current Search", callback_data="menu:act:search_cancel")
+        pattern.append(1)
+
+    builder.button(text="🔍 Find a Partner (Search Modes)", callback_data="menu:act:search")
+    pattern.append(1)
+    builder.button(text="📜 Recent Partners & Reconnect", callback_data="menu:act:recent")
+    pattern.append(1)
+    builder.button(text="🚫 Blocklist & Chapters", callback_data="menu:act:blocklist:chat")
+    pattern.append(1)
+
+    onetime_label = "🔒 View-Once Media: ON (Tap to turn off)" if is_onetime else "🔓 View-Once Media: OFF (Tap to enable)"
+    builder.button(text=onetime_label, callback_data="menu:act:toggle_onetime:chat")
+    pattern.append(1)
+
+    builder.button(text="« Main Menu", callback_data="menu:root")
+    pattern.append(1)
+
+    builder.adjust(*pattern)
+    return builder.as_markup()
+
+
+def get_menu_links_keyboard(
+    has_inbox_link: bool = False,
+    active_invites_count: int = 0,
+) -> InlineKeyboardMarkup:
+    """Return the Inbox & Invites sub-menu keyboard."""
+    builder = InlineKeyboardBuilder()
+    inbox_label = "📩 My Anonymous Inbox (Active ✓)" if has_inbox_link else "📩 My Anonymous Inbox (/link)"
+    inv_label = (
+        f"🔗 Direct 1-on-1 Invites ({active_invites_count} active)"
+        if active_invites_count > 0
+        else "🔗 Direct 1-on-1 Invites (/invite)"
+    )
+    builder.button(text=inbox_label, callback_data="menu:act:inbox")
+    builder.button(text=inv_label, callback_data="menu:act:invite")
+    builder.button(text="« Main Menu", callback_data="menu:root")
+    builder.adjust(1, 1, 1)
+    return builder.as_markup()
+
+
+def get_menu_web_keyboard() -> InlineKeyboardMarkup:
+    """Return the AUA Hub Web integration sub-menu keyboard."""
+    builder = InlineKeyboardBuilder()
+    builder.button(text="📝 Publish Anonymous Post (/post)", callback_data="menu:act:post")
+    builder.button(text="🔄 Sync Account & Inbox (/sync)", callback_data="menu:act:sync")
+    builder.button(text="🌐 Open auahub.am ↗", url="https://auahub.am")
+    builder.button(text="🧅 Web / Tor Drop ↗", url="https://drop.auahub.am")
+    builder.button(text="« Main Menu", callback_data="menu:root")
+    builder.adjust(1, 1, 2, 1)
+    return builder.as_markup()
+
+
+def get_menu_settings_keyboard(
+    is_verified: bool = False,
+    show_typing: bool = True,
+) -> InlineKeyboardMarkup:
+    """Return the Profile & Settings sub-menu keyboard."""
+    builder = InlineKeyboardBuilder()
+    builder.button(text="⚙️ Matching Preferences", callback_data="menu:act:preferences")
+    builder.button(text="👤 Update Sex / Orientation", callback_data="menu:act:profile")
+    verif_label = "✅ AUA Student Verified 🎓" if is_verified else "🎓 Verify AUA Email (@edu.aua.am)"
+    builder.button(text=verif_label, callback_data="menu:act:verify")
+    typing_label = "⌨️ Typing Indicator: ON" if show_typing else "⌨️ Typing Indicator: OFF (Stealth)"
+    builder.button(text=typing_label, callback_data="menu:act:toggle_typing")
+    builder.button(text="🚫 Blocklist & Chapters", callback_data="menu:act:blocklist:settings")
+    builder.button(text="🗑️ Delete Account & Data", callback_data="menu:act:delete_me")
+    builder.button(text="« Main Menu", callback_data="menu:root")
+    builder.adjust(1, 1, 1, 1, 1, 1, 1)
+    return builder.as_markup()
+
+
+def get_menu_info_keyboard() -> InlineKeyboardMarkup:
+    """Return the Stats, Safety & Help sub-menu keyboard."""
+    builder = InlineKeyboardBuilder()
+    builder.button(text="📊 Community Stats", callback_data="menu:act:stats")
+    builder.button(text="🛡️ Safety Shield", callback_data="menu:act:safety")
+    builder.button(text="📜 Privacy & Rules", callback_data="menu:act:privacy")
+    builder.button(text="📖 Commands Guide", callback_data="menu:act:help")
+    builder.button(text="💡 Send Suggestion to Admins", callback_data="menu:act:suggestion")
+    builder.button(text="« Main Menu", callback_data="menu:root")
     builder.adjust(2, 2, 1, 1)
     return builder.as_markup()
 
