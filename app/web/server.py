@@ -2935,14 +2935,9 @@ async def api_create_anon_post_comment(request: web.Request) -> web.Response:
     if len(content) > 600:
         return web.json_response({"error": "Comment cannot exceed 600 characters."}, status=400)
 
-    for m_url in URL_REGEX.finditer(content):
-        url_cand = m_url.group(0)
-        safe_ok, reason = LinkShield.is_url_safe(url_cand)
-        if not safe_ok:
-            return web.json_response(
-                {"error": f"Blocked unsafe link in comment ({reason or 'unsafe URL'})."},
-                status=400,
-            )
+    link_err = scan_web_text_for_malicious_links(content)
+    if link_err:
+        return web.json_response({"error": link_err}, status=400)
 
     is_anonymous = bool(data.get("is_anonymous", True))
     raw_reply_to = data.get("reply_to_id")
@@ -3407,19 +3402,26 @@ async def api_reply_anonymous_inbox(request: web.Request) -> web.Response:
         bot = request.app.get("bot")
         if bot:
             from app.keyboards.inline import get_inbox_reply_keyboard
+            from app.services.chat_isolation import inbox_message_tracker
 
-            kb = get_inbox_reply_keyboard(thread_token=msg_obj.thread_token, to_owner=True)
+            kb = get_inbox_reply_keyboard(thread_token=msg_obj.thread_token)
             try:
-                await bot.send_message(
+                sent_msg = await bot.send_message(
                     chat_id=msg_obj.sender_id,
                     text=(
-                        "💬 <b>Anonymous Inbox Reply Received!</b> 🎭\n"
+                        "📬 <b>Reply from the Inbox Owner:</b> 💬\n"
                         "━━━━━━━━━━━━━━━━━━━━━━━━━━\n\n"
                         f"{html.escape(reply_text)}"
                     ),
                     reply_markup=kb,
                     parse_mode="HTML",
                 )
+                if sent_msg is not None:
+                    inbox_message_tracker.record(
+                        msg_obj.sender_id,
+                        getattr(sent_msg, "message_id", None),
+                        msg_obj.thread_token,
+                    )
             except Exception as e:
                 logger.warning("Failed to deliver inbox reply via Telegram: %s", e)
                 return web.json_response(
