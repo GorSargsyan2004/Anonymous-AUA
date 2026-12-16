@@ -295,15 +295,35 @@ async def match_user_in_queue(
         conditions.append(User.id.in_(allowed_candidate_ids))
 
     current_mode = (getattr(current_user, "search_mode", None) or SEARCH_MODE_PREFERENCES).strip().lower()
-    if current_mode in (SEARCH_MODE_FRIENDSHIP, SEARCH_MODE_KILLING_TIME):
+    if current_mode not in VALID_SEARCH_MODES:
+        current_mode = SEARCH_MODE_PREFERENCES
+
+    candidate_mode_col = func.lower(func.coalesce(User.search_mode, SEARCH_MODE_PREFERENCES))
+
+    # Strict intent isolation:
+    # - romance <-> {romance, preferences} (never matched with friendship or killing_time)
+    # - friendship / killing_time <-> {friendship, killing_time, preferences} (never matched with romance)
+    # - preferences <-> any mode whose sex & orientation mutually match
+    if current_mode == SEARCH_MODE_ROMANCE:
+        conditions.append(candidate_mode_col.in_([SEARCH_MODE_ROMANCE, SEARCH_MODE_PREFERENCES]))
         intent_rank = case(
-            (User.search_mode == current_mode, 0),
-            (User.search_mode.in_([SEARCH_MODE_FRIENDSHIP, SEARCH_MODE_KILLING_TIME]), 1),
+            (candidate_mode_col == SEARCH_MODE_ROMANCE, 0),
+            else_=1,
+        )
+    elif current_mode in (SEARCH_MODE_FRIENDSHIP, SEARCH_MODE_KILLING_TIME):
+        conditions.append(
+            candidate_mode_col.in_(
+                [SEARCH_MODE_FRIENDSHIP, SEARCH_MODE_KILLING_TIME, SEARCH_MODE_PREFERENCES]
+            )
+        )
+        intent_rank = case(
+            (candidate_mode_col == current_mode, 0),
+            (candidate_mode_col.in_([SEARCH_MODE_FRIENDSHIP, SEARCH_MODE_KILLING_TIME]), 1),
             else_=2,
         )
     else:
         intent_rank = case(
-            (User.search_mode == current_mode, 0),
+            (candidate_mode_col == SEARCH_MODE_PREFERENCES, 0),
             else_=1,
         )
 
@@ -311,8 +331,8 @@ async def match_user_in_queue(
         select(User)
         .where(*conditions)
         .order_by(
-            func.abs(User.priority - current_user.priority).asc(),
             intent_rank.asc(),
+            func.abs(User.priority - current_user.priority).asc(),
             User.priority.desc(),
             User.created_at.asc(),
         )
