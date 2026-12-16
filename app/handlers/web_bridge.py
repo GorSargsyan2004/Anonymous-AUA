@@ -101,11 +101,11 @@ async def _process_public_post(message: Message, raw_text: str, state: FSMContex
     preview = html.escape(post.content_text)
     await message.answer(
         f"✅ <b>Anonymous Post Published to AUA Hub!</b> 🌐\n"
-        f"━━━━━━━━━━━━━━━━━━━━━━━━━━━━\n"
+        f"━━━━━━━━━━━━━━━━━━━━━━━━━━\n"
         f"🔢 <b>Post Index:</b> <code>#{post.id}</code>\n"
         f"🕒 <b>Date:</b> {created_str}\n\n"
         f"💬 <b>Message:</b>\n{preview}\n"
-        f"━━━━━━━━━━━━━━━━━━━━━━━━━━━━\n"
+        f"━━━━━━━━━━━━━━━━━━━━━━━━━━\n"
         f"🔒 <i>100% Anonymous — Only your post text, index #{post.id}, and date appear on AUA Hub.</i>",
         parse_mode="HTML",
     )
@@ -122,16 +122,23 @@ async def handle_post_command(
         await _process_public_post(message, command.args.strip(), state)
         return
 
+    from app.services.chat_isolation import format_active_chat_pause_banner, get_active_chat_context
+
+    async with get_db_session() as ctx_session:
+        active_ctx = await get_active_chat_context(ctx_session, user_id=message.from_user.id)
+    pause_banner = format_active_chat_pause_banner(active_ctx, "your AUA Hub Anonymous Post")
+
     await state.set_state(WebBridgeState.waiting_for_post_text)
     await message.answer(
         "📝 <b>Create an Anonymous Post on AUA Hub</b> 🌐\n"
-        "━━━━━━━━━━━━━━━━━━━━━━━━━━━━\n"
+        "━━━━━━━━━━━━━━━━━━━━━━━━━━\n"
         "Your message will be published anonymously in the <b>Anonymous → Posts</b> section of <b>AUA Hub</b>.\n\n"
         "🔒 <b>What is shown publicly:</b>\n"
         "• Post Index (e.g. <code>#42</code>)\n"
         "• Your Message Text\n"
         "• Date & Time\n"
-        "<i>(Your identity and Telegram account are never shown.)</i>\n\n"
+        "<i>(Your identity and Telegram account are never shown.)</i>"
+        f"{pause_banner}\n\n"
         "✍️ <b>Send your post text below</b> (or /cancel to abort):",
         parse_mode="HTML",
     )
@@ -184,12 +191,12 @@ async def execute_sync_flow(
 
     await message.answer(
         f"🔗 <b>Synced with AUA Hub Successfully!</b> ✨\n"
-        f"━━━━━━━━━━━━━━━━━━━━━━━━━━━━\n"
+        f"━━━━━━━━━━━━━━━━━━━━━━━━━━\n"
         f"👤 <b>AUA Hub Account:</b> {name_str} (<code>{email_str}</code>)\n"
         f"📬 <b>Personal Inbox:</b> Connected & Synced\n"
         f"🔗 <b>Your Inbox Link:</b> <code>{inbox_link_str}</code>\n"
         f"🎓 <b>Bot Verification:</b> Verified AUA Status Active ✅\n"
-        f"━━━━━━━━━━━━━━━━━━━━━━━━━━━━\n"
+        f"━━━━━━━━━━━━━━━━━━━━━━━━━━\n"
         f"All anonymous messages sent to your <code>/link</code> will now appear in both this bot and your <b>AUA Hub → Anonymous → Inbox</b> tab!",
         parse_mode="HTML",
     )
@@ -225,16 +232,23 @@ async def handle_sync_command(
         await execute_sync_flow(message, command.args.strip(), state, bot)
         return
 
+    from app.services.chat_isolation import format_active_chat_pause_banner, get_active_chat_context
+
+    async with get_db_session() as ctx_session:
+        active_ctx = await get_active_chat_context(ctx_session, user_id=message.from_user.id)
+    pause_banner = format_active_chat_pause_banner(active_ctx, "AUA Hub Account Sync")
+
     await state.set_state(WebBridgeState.waiting_for_sync_code)
     await message.answer(
         "🔄 <b>Sync with AUA Hub</b> 🌐\n"
-        "━━━━━━━━━━━━━━━━━━━━━━━━━━━━\n"
+        "━━━━━━━━━━━━━━━━━━━━━━━━━━\n"
         "Connect your Telegram bot account & personal <code>/link</code> inbox with your <b>AUA Hub</b> profile!\n\n"
         "<b>How to sync:</b>\n"
         "1. Sign in to <b>AUA Hub</b> with your <code>@edu.aua.am</code> (or <code>@alumni.aua.am</code>) account.\n"
         "2. Open <b>Anonymous → Inbox</b> and click <b>\"Sync with the Bot\"</b>.\n"
         "3. Copy the <b>6-digit sync code</b> shown on the website and send it here!\n\n"
-        "🎓 <i>Bonus: Syncing with your AUA Hub account automatically verifies your student & gender status in the bot!</i>\n\n"
+        "🎓 <i>Bonus: Syncing with your AUA Hub account automatically verifies your student & gender status in the bot!</i>"
+        f"{pause_banner}\n\n"
         "🔢 <b>Please enter your 6-digit sync code below</b> (or /cancel to abort):",
         parse_mode="HTML",
     )
@@ -282,7 +296,7 @@ async def handle_getlink_deeplink(
     kb = get_inbox_owner_keyboard(has_active_link=True, token=active_inbox.token, bot_username=bot_username)
     await message.answer(
         "🎭 <b>Your Anonymous Inbox Link is Ready!</b>\n"
-        "━━━━━━━━━━━━━━━━━━━━━━━━━━━━\n"
+        "━━━━━━━━━━━━━━━━━━━━━━━━━━\n"
         "Tap the link below to copy it, then paste it into your <b>AUA Hub → Profile → Anonymous Inbox Link</b> field and click Save:\n\n"
         f"🔗 <code>{link_url}</code>\n\n"
         "💡 <i>You can also share this link in your bio or stories to receive anonymous messages!</i>",

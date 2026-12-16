@@ -899,13 +899,19 @@ async def handle_menu_action_callback(callback: CallbackQuery, bot: Bot, state: 
 
     # ── AUA Hub Web Actions ──────────────────────────────────────────────────
     if action == "post":
+        from app.services.chat_isolation import format_active_chat_pause_banner, get_active_chat_context
+
+        async with get_db_session() as session:
+            active_ctx = await get_active_chat_context(session, user_id=user_id)
+        pause_banner = format_active_chat_pause_banner(active_ctx, "your AUA Hub Anonymous Post")
         await state.set_state(WebBridgeState.waiting_for_post_text)
         await _edit_or_send(
             callback,
             "📝 <b>Create an Anonymous Post on AUA Hub</b> 🌐\n"
             "━━━━━━━━━━━━━━━━━━━━━━━━━━\n"
             "Your message will be published anonymously in the <b>Anonymous → Posts</b> section of <b>AUA Hub</b>.\n\n"
-            "🔒 <i>Your identity and Telegram account are never shown.</i>\n\n"
+            "🔒 <i>Your identity and Telegram account are never shown.</i>"
+            f"{pause_banner}\n\n"
             "✍️ <b>Send your post text below</b> (or tap Back to cancel):",
             reply_markup=get_menu_back_keyboard("menu:web", "« Cancel & Back"),
         )
@@ -913,6 +919,11 @@ async def handle_menu_action_callback(callback: CallbackQuery, bot: Bot, state: 
         return
 
     if action == "sync":
+        from app.services.chat_isolation import format_active_chat_pause_banner, get_active_chat_context
+
+        async with get_db_session() as session:
+            active_ctx = await get_active_chat_context(session, user_id=user_id)
+        pause_banner = format_active_chat_pause_banner(active_ctx, "AUA Hub Account Sync")
         await state.set_state(WebBridgeState.waiting_for_sync_code)
         await _edit_or_send(
             callback,
@@ -921,7 +932,8 @@ async def handle_menu_action_callback(callback: CallbackQuery, bot: Bot, state: 
             "1. Sign in to <b>auahub.am</b> with your <code>@edu.aua.am</code> account.\n"
             "2. Open <b>Anonymous → Inbox</b> and click <b>\"Sync with the Bot\"</b>.\n"
             "3. Send the <b>6-digit sync code</b> below!\n\n"
-            "🎓 <i>Syncing also auto-verifies your AUA student badge!</i>",
+            "🎓 <i>Syncing also auto-verifies your AUA student badge!</i>"
+            f"{pause_banner}",
             reply_markup=get_menu_back_keyboard("menu:web", "« Cancel & Back"),
         )
         await callback.answer()
@@ -933,6 +945,13 @@ async def handle_menu_action_callback(callback: CallbackQuery, bot: Bot, state: 
             user = await get_or_create_user(session, user_id=user_id, username=username)
             if user.current_partner_id is not None:
                 await callback.answer("End your active 1-on-1 chat first before editing preferences!", show_alert=True)
+                return
+            active_grp = await get_user_active_group_member(session, user_id)
+            if active_grp is not None:
+                await callback.answer(
+                    f"Leave your group '{active_grp[1].name}' first before editing preferences!",
+                    show_alert=True,
+                )
                 return
             if not user.sex or not user.orientation:
                 await callback.answer("Please complete your /start profile setup first!", show_alert=True)
@@ -979,6 +998,13 @@ async def handle_menu_action_callback(callback: CallbackQuery, bot: Bot, state: 
             user = await get_or_create_user(session, user_id=user_id, username=username)
             if user.current_partner_id is not None:
                 await callback.answer("Please end your active chat first before updating your profile!", show_alert=True)
+                return
+            active_grp = await get_user_active_group_member(session, user_id)
+            if active_grp is not None:
+                await callback.answer(
+                    f"Please leave your group '{active_grp[1].name}' first before updating your profile!",
+                    show_alert=True,
+                )
                 return
             if user.sex and user.sex_updated_at:
                 now = datetime.now(timezone.utc)

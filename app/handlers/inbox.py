@@ -48,6 +48,12 @@ from app.keyboards.inline import (
 )
 from app.services.ai_moderator import SessionTurn, gemini_moderator, session_buffer
 from app.services.ban_manager import add_banned_user
+from app.services.chat_isolation import (
+    format_active_chat_pause_banner,
+    format_active_chat_resumed_notice,
+    get_active_chat_context,
+    inbox_message_tracker,
+)
 from app.services.link_shield import link_shield
 from app.states.states import InboxState
 from sqlalchemy import select
@@ -235,25 +241,42 @@ async def handle_inbox_deeplink(
             return
 
     # Ready for composition
+    async with get_db_session() as ctx_session:
+        active_ctx = await get_active_chat_context(ctx_session, user_id=sender_id)
+
     await state.set_state(InboxState.waiting_for_message)
     await state.update_data(owner_id=inbox.user_id, inbox_token=token)
 
+    pause_banner = format_active_chat_pause_banner(active_ctx, "this Anonymous Inbox")
     prompt = (
         "🎭 <b>Send an Anonymous Message!</b>\n"
         "━━━━━━━━━━━━━━━━━━━━━━━━━━\n"
         "Write your secret message, confession, or question below.\n"
         "You can send <b>text, a photo, or a voice message</b>!\n\n"
-        "🔒 <i>100% Anonymous: The recipient will never know who sent it.</i>\n\n"
-        "<i>(Send /cancel to abort)</i>"
+        "🔒 <i>100% Anonymous: The recipient will never know who sent it.</i>"
+        f"{pause_banner}\n\n"
+        "<i>(Send /cancel or tap Cancel below to abort)</i>"
     )
     await message.answer(prompt, reply_markup=get_inbox_prompt_keyboard(), parse_mode="HTML")
 
 
 @router.callback_query(F.data == "inbox_cancel")
 async def handle_inbox_cancel(callback: CallbackQuery, state: FSMContext) -> None:
-    """Cancel drafting an anonymous message."""
+    """Cancel drafting an anonymous inbox message or reply."""
     await state.clear()
-    await callback.message.edit_text("❌ <b>Anonymous message cancelled.</b>", parse_mode="HTML")
+    async with get_db_session() as session:
+        active_ctx = await get_active_chat_context(session, user_id=callback.from_user.id)
+    resumed_note = format_active_chat_resumed_notice(active_ctx)
+    try:
+        await callback.message.edit_text(
+            f"❌ <b>Anonymous inbox action cancelled.</b>{resumed_note}",
+            parse_mode="HTML",
+        )
+    except TelegramAPIError:
+        await callback.message.answer(
+            f"❌ <b>Anonymous inbox action cancelled.</b>{resumed_note}",
+            parse_mode="HTML",
+        )
     await callback.answer()
 
 
@@ -420,9 +443,10 @@ async def handle_inbox_message_submission(message: Message, bot: Bot, state: FSM
     )
 
     try:
+        delivered_msg = None
         if msg_type == "text":
             body = html.escape(message.text or "")
-            await bot.send_message(
+            delivered_msg = await bot.send_message(
                 chat_id=owner_id,
                 text=f"{header}<i>\"{body}\"</i>{footer}",
                 reply_markup=keyboard,
@@ -432,7 +456,7 @@ async def handle_inbox_message_submission(message: Message, bot: Bot, state: FSM
             caption = html.escape(message.caption or "")
             body_caption = f"{header}<i>\"{caption}\"</i>{footer}" if caption else f"{header}<i>[Media Attachment]</i>{footer}"
             try:
-                await message.copy_to(
+                delivered_msg = await message.copy_to(
                     chat_id=owner_id,
                     caption=body_caption,
                     reply_markup=keyboard,
@@ -441,17 +465,25 @@ async def handle_inbox_message_submission(message: Message, bot: Bot, state: FSM
             except TelegramAPIError:
                 # Fallback for media without caption support (like stickers)
                 await message.copy_to(chat_id=owner_id)
-                await bot.send_message(
+                delivered_msg = await bot.send_message(
                     chat_id=owner_id,
                     text=f"{header}<i>[Sticker / Video Note]</i>{footer}",
                     reply_markup=keyboard,
                     parse_mode="HTML",
                 )
 
+        if delivered_msg is not None:
+            inbox_message_tracker.record(owner_id, getattr(delivered_msg, "message_id", None), inbox_msg.thread_token)
+
+        async with get_db_session() as ctx_session:
+            active_ctx = await get_active_chat_context(ctx_session, user_id=sender_id)
+        resumed_note = format_active_chat_resumed_notice(active_ctx)
+
         await message.reply(
             "✅ <b>Your anonymous message has been delivered!</b> 🚀\n\n"
             "The recipient will read it anonymously. If they reply, you will receive their response right here!\n\n"
-            "<i>(Type /link to create your own anonymous inbox)</i>",
+            "<i>(Type /link to create your own anonymous inbox)</i>"
+            f"{resumed_note}",
             parse_mode="HTML",
         )
     except TelegramAPIError as e:
@@ -488,6 +520,8 @@ async def handle_inbox_reply_start(callback: CallbackQuery, state: FSMContext) -
             await callback.answer("This thread has been blocked.", show_alert=True)
             return
 
+        active_ctx = await get_active_chat_context(session, user_id=user_id)
+
     await state.set_state(InboxState.waiting_for_reply)
     await state.update_data(
         thread_token=thread_token,
@@ -495,11 +529,19 @@ async def handle_inbox_reply_start(callback: CallbackQuery, state: FSMContext) -
         is_owner_reply=is_owner,
     )
 
+    from aiogram.types import InlineKeyboardButton, InlineKeyboardMarkup
+
     role_desc = "the anonymous sender" if is_owner else "the inbox owner"
+    pause_banner = format_active_chat_pause_banner(active_ctx, "this Anonymous Inbox reply")
+    cancel_kb = InlineKeyboardMarkup(
+        inline_keyboard=[[InlineKeyboardButton(text="❌ Cancel Reply", callback_data="inbox_cancel")]]
+    )
     await callback.message.reply(
         f"✍️ <b>Replying to {role_desc}</b>\n\n"
-        "Type your message below. It will be delivered anonymously:\n\n"
-        "<i>(Send /cancel to abort)</i>",
+        "Type your message below. It will be delivered anonymously:"
+        f"{pause_banner}\n\n"
+        "<i>(Tap Cancel or send /cancel to abort)</i>",
+        reply_markup=cancel_kb,
         parse_mode="HTML",
     )
     await callback.answer()
@@ -569,9 +611,10 @@ async def handle_inbox_reply_submit(message: Message, bot: Bot, state: FSMContex
     footer = "\n━━━━━━━━━━━━━━━━━━━━━━━━━━"
 
     try:
+        delivered_reply = None
         if message.text:
             text_body = f"{header}<i>\"{html.escape(message.text)}\"</i>{footer}"
-            await bot.send_message(
+            delivered_reply = await bot.send_message(
                 chat_id=recipient_id,
                 text=text_body,
                 reply_markup=reply_kb,
@@ -581,7 +624,7 @@ async def handle_inbox_reply_submit(message: Message, bot: Bot, state: FSMContex
             caption = html.escape(message.caption or "")
             body_caption = f"{header}<i>\"{caption}\"</i>{footer}" if caption else f"{header}<i>[Media]</i>{footer}"
             try:
-                await message.copy_to(
+                delivered_reply = await message.copy_to(
                     chat_id=recipient_id,
                     caption=body_caption,
                     reply_markup=reply_kb,
@@ -589,17 +632,25 @@ async def handle_inbox_reply_submit(message: Message, bot: Bot, state: FSMContex
                 )
             except TelegramAPIError:
                 await message.copy_to(chat_id=recipient_id)
-                await bot.send_message(
+                delivered_reply = await bot.send_message(
                     chat_id=recipient_id,
                     text=f"{header}<i>[Attachment]</i>{footer}",
                     reply_markup=reply_kb,
                     parse_mode="HTML",
                 )
 
-        await message.reply("✅ <b>Reply delivered successfully!</b>", parse_mode="HTML")
+        if delivered_reply is not None:
+            inbox_message_tracker.record(recipient_id, getattr(delivered_reply, "message_id", None), thread_token)
+
         async with get_db_session() as session:
             reply_content = (message.text or message.caption) if is_owner_reply else None
             await mark_inbox_message_replied(session, thread_token=thread_token, reply_text=reply_content)
+            active_ctx = await get_active_chat_context(session, user_id=replier_id)
+        resumed_note = format_active_chat_resumed_notice(active_ctx)
+        await message.reply(
+            f"✅ <b>Reply delivered successfully!</b>{resumed_note}",
+            parse_mode="HTML",
+        )
     except TelegramAPIError as e:
         logger.error("Failed to deliver reply to %s: %s", recipient_id, e)
         await message.reply("⚠️ Could not deliver reply (recipient may have blocked the bot).")

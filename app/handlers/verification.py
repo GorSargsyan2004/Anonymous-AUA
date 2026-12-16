@@ -140,10 +140,16 @@ async def handle_verify_command(message: Message, state: FSMContext) -> None:
             )
             return
 
+    from app.services.chat_isolation import format_active_chat_pause_banner, get_active_chat_context
+
+    async with get_db_session() as ctx_session:
+        active_ctx = await get_active_chat_context(ctx_session, user_id=user_id)
+    pause_banner = format_active_chat_pause_banner(active_ctx, "AUA Email Verification")
+
     await state.set_state(VerificationState.waiting_for_email)
     await message.answer(
         "🎓 <b>AUA Email Verification</b> 🛡️\n"
-        "━━━━━━━━━━━━━━━━━━━━━━━━━━━━\n"
+        "━━━━━━━━━━━━━━━━━━━━━━━━━━\n"
         "Confirm your status with your official American University of Armenia email address.\n\n"
         "<b>Accepted Email Domains:</b>\n"
         "• <b>Current Students:</b> <code>firstname_lastname@edu.aua.am</code>\n"
@@ -152,7 +158,8 @@ async def handle_verify_command(message: Message, state: FSMContext) -> None:
         "• 🎓 <b>Verified Badge</b>: Partners see you are an authentic AUA student or graduate\n"
         "• 🛡️ <b>Anti-Catfish Shield</b>: Verified gender badge protects students from fake profiles\n"
         "• 🤝 <b>Higher Trust</b>: Students feel safer connecting and chatting with you\n"
-        "• 🔒 <b>100% Anonymous</b>: Your email address is strictly used for verification and is NEVER shared with or shown to anyone\n\n"
+        "• 🔒 <b>100% Anonymous</b>: Your email address is strictly used for verification and is NEVER shared with or shown to anyone"
+        f"{pause_banner}\n\n"
         "✍️ <i>Please enter your AUA email address below:</i>\n\n"
         "<i>(Send /cancel at any time to abort)</i>",
         parse_mode="HTML",
@@ -373,7 +380,7 @@ async def handle_reverify_start(callback_query: CallbackQuery, state: FSMContext
     await callback_query.answer()
     await callback_query.message.answer(
         "🎓 <b>AUA Re-Verification / Email Update</b> 🛡️\n"
-        "━━━━━━━━━━━━━━━━━━━━━━━━━━━━\n"
+        "━━━━━━━━━━━━━━━━━━━━━━━━━━\n"
         "Please enter your official American University of Armenia email address below:\n\n"
         "• <b>Current Students:</b> <code>firstname_lastname@edu.aua.am</code>\n"
         "• <b>Graduates / Alumni:</b> <code>firstname_lastname@alumni.aua.am</code>\n\n"
@@ -397,7 +404,7 @@ async def handle_verif_remind_start(callback: CallbackQuery, state: FSMContext) 
     await callback.answer()
     await callback.message.answer(
         "🎓 <b>AUA Email Verification</b> 🛡️\n"
-        "━━━━━━━━━━━━━━━━━━━━━━━━━━━━\n"
+        "━━━━━━━━━━━━━━━━━━━━━━━━━━\n"
         "Confirm your status with your official American University of Armenia email address.\n\n"
         "<b>Accepted Email Domains:</b>\n"
         "• <b>Current Students:</b> <code>firstname_lastname@edu.aua.am</code>\n"

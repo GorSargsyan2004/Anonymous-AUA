@@ -46,6 +46,7 @@ def _make_state():
     st.clear = AsyncMock(side_effect=lambda: st._data.clear() or setattr(st, "_state", None))
     st.set_state = AsyncMock(side_effect=lambda s: setattr(st, "_state", s))
     st.update_data = AsyncMock(side_effect=lambda **kw: st._data.update(kw))
+    st.get_state = AsyncMock(side_effect=lambda: st._state.state if hasattr(st._state, "state") else st._state)
     st.get_data = AsyncMock(side_effect=lambda: dict(st._data))
     return st
 
@@ -215,6 +216,133 @@ class TestMainMenuTree(unittest.IsolatedAsyncioTestCase):
         cb_root = _make_cb("menu:root")
         await handle_menu_root_callback(cb_root, st)
         self.assertIsNone(st._state)
+
+    async def test_cross_feature_isolation_group_and_1on1(self):
+        """Verify Inbox replies, accidental swipe-replies, active FSMs, /cancel, /start, and /profile never leak or conflict."""
+        from app.database.crud import create_or_regenerate_inbox, record_inbox_message
+        from app.handlers.inbox import handle_inbox_reply_start, handle_inbox_reply_submit
+        from app.handlers.matchmaking import relay_anonymous_message
+        from app.handlers.start import handle_cancel, handle_profile_reset, handle_start
+        from app.services.chat_isolation import inbox_message_tracker
+
+        inbox_message_tracker.clear_for_testing()
+        other_uid = 8899102
+        async with get_db_session() as session:
+            await session.execute(delete(User).where(User.id == other_uid))
+            await session.commit()
+            session.add(
+                User(
+                    id=other_uid,
+                    username="other_student",
+                    sex="female",
+                    orientation="straight",
+                    is_verified=True,
+                    priority=50,
+                )
+            )
+            await session.commit()
+
+            u_main = await get_user(session, self.test_uid)
+            grp, _, err = await create_group_chat_with_creator(
+                session, u_main, "Isolation Room", None, 6, None, None, False, "SafeFox",
+            )
+            self.assertEqual(err, "")
+            await create_or_regenerate_inbox(session, user_id=self.test_uid)
+            inbox_msg = await record_inbox_message(
+                session,
+                owner_id=self.test_uid,
+                sender_id=other_uid,
+                message_type="text",
+                content_text="Secret inbox question!",
+            )
+
+        bot = MagicMock()
+        bot.send_message = AsyncMock(return_value=SimpleNamespace(message_id=5555))
+        st = _make_state()
+
+        # 1. Starting an Inbox reply while in a Group Chat warns that Group Chat is paused & adds Cancel button
+        cb_reply = SimpleNamespace(
+            data=f"inbox_reply:{inbox_msg.thread_token}",
+            from_user=SimpleNamespace(id=self.test_uid),
+            message=SimpleNamespace(reply=AsyncMock()),
+            answer=AsyncMock(),
+        )
+        await handle_inbox_reply_start(cb_reply, st)
+        reply_prompt = cb_reply.message.reply.call_args[0][0]
+        self.assertIn("Group Chat Paused for Input", reply_prompt)
+        self.assertIn("Isolation Room", reply_prompt)
+        self.assertIn("inbox_cancel", _collect_callbacks(cb_reply.message.reply.call_args.kwargs["reply_markup"]))
+
+        # 2. Submitting the Inbox reply delivers ONLY to the inbox sender, clears FSM, and confirms Back in group
+        submit_msg = SimpleNamespace(
+            from_user=SimpleNamespace(id=self.test_uid),
+            text="Thanks for your anonymous note!",
+            caption=None,
+            photo=None,
+            reply=AsyncMock(),
+        )
+        await handle_inbox_reply_submit(submit_msg, bot, st)
+        self.assertIsNone(st._state)
+        self.assertEqual(bot.send_message.await_count, 1)
+        self.assertEqual(bot.send_message.await_args.kwargs["chat_id"], other_uid)
+        self.assertIn("Back in <b>Isolation Room</b>", submit_msg.reply.call_args[0][0])
+
+        # 3. Accidental native Telegram swipe-reply to a tracked Inbox message is BLOCKED from leaking to the group!
+        bot.send_message.reset_mock()
+        inbox_message_tracker.record(self.test_uid, 7777, inbox_msg.thread_token)
+        swipe_msg = SimpleNamespace(
+            from_user=SimpleNamespace(id=self.test_uid),
+            text="Oops I swipe replied!",
+            reply_to_message=SimpleNamespace(
+                message_id=7777,
+                from_user=SimpleNamespace(is_bot=True),
+                text="📬 New Anonymous Message!",
+            ),
+            answer=AsyncMock(),
+        )
+        await relay_anonymous_message(swipe_msg, bot, st)
+        bot.send_message.assert_not_awaited()
+        self.assertIn("Message NOT sent to your active chat", swipe_msg.answer.call_args[0][0])
+        self.assertIn(
+            f"inbox_reply:{inbox_msg.thread_token}",
+            _collect_callbacks(swipe_msg.answer.call_args.kwargs["reply_markup"]),
+        )
+
+        # 4. Sending media while a text-only FSM (/post) is active is NOT relayed and gives clear Cancel button
+        await st.set_state(WebBridgeState.waiting_for_post_text)
+        photo_during_post = SimpleNamespace(
+            from_user=SimpleNamespace(id=self.test_uid),
+            text=None,
+            photo=[SimpleNamespace(file_id="p1")],
+            reply_to_message=None,
+            answer=AsyncMock(),
+        )
+        await relay_anonymous_message(photo_during_post, bot, st)
+        bot.send_message.assert_not_awaited()
+        self.assertIn("Action in Progress", photo_during_post.answer.call_args[0][0])
+        self.assertIn("fsm_cancel_resume", _collect_callbacks(photo_during_post.answer.call_args.kwargs["reply_markup"]))
+
+        # 5. /cancel acknowledges active group chat; /start shows active group chat; /profile blocks mid-group
+        cancel_msg = SimpleNamespace(from_user=SimpleNamespace(id=self.test_uid), answer=AsyncMock())
+        await handle_cancel(cancel_msg, st)
+        self.assertIsNone(st._state)
+        self.assertIn("Isolation Room", cancel_msg.answer.call_args[0][0])
+
+        start_msg = SimpleNamespace(
+            from_user=SimpleNamespace(id=self.test_uid, username="menu_tester", first_name="Tester"),
+            answer=AsyncMock(),
+        )
+        await handle_start(start_msg, SimpleNamespace(args=None), st, bot)
+        self.assertIn("active group chat", start_msg.answer.call_args[0][0].lower())
+        self.assertIn("Isolation Room", start_msg.answer.call_args[0][0])
+
+        prof_msg = SimpleNamespace(from_user=SimpleNamespace(id=self.test_uid), answer=AsyncMock())
+        await handle_profile_reset(prof_msg, st)
+        self.assertIn("Cannot update profile during an active group chat", prof_msg.answer.call_args[0][0])
+
+        async with get_db_session() as session:
+            await session.execute(delete(User).where(User.id == other_uid))
+            await session.commit()
 
 
 if __name__ == "__main__":

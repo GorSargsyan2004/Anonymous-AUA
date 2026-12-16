@@ -911,10 +911,26 @@ async def handle_toggle_onetime_mode(message: Message) -> None:
     | F.animation
 )
 async def relay_anonymous_message(message: Message, bot: Bot, state: FSMContext) -> None:
-    """Relay non-command messages anonymously between connected partners."""
-    # If user is in an active FSM state (like reporting reason or admin penalty), do not relay
+    """Relay non-command messages anonymously between connected partners or active group members."""
+    from aiogram.types import InlineKeyboardButton, InlineKeyboardMarkup
+    from app.services.chat_isolation import (
+        describe_fsm_state,
+        get_fsm_cancel_resume_keyboard,
+        inbox_message_tracker,
+    )
+
+    # 1. If user is in an active FSM state (e.g., text-only /post, /sync, /verify, /topic, /suggestion),
+    # NEVER leak media/other messages into an active group or 1-on-1 chat; notify clearly how to resume!
     current_state = await state.get_state()
     if current_state is not None:
+        desc = describe_fsm_state(current_state)
+        await message.answer(
+            f"⏸ <b>Action in Progress ({html.escape(desc)})</b>\n\n"
+            "Your message was <b>NOT</b> sent to your chat because you currently have an unfinished prompt waiting for input.\n"
+            "Please complete it, send /cancel, or tap below to cancel and resume chatting:",
+            reply_markup=get_fsm_cancel_resume_keyboard(),
+            parse_mode="HTML",
+        )
         return
 
     # Ignore bot commands
@@ -922,6 +938,31 @@ async def relay_anonymous_message(message: Message, bot: Bot, state: FSMContext)
         return
 
     user_id = message.from_user.id
+
+    # 2. Prevent accidental native Telegram swipe-reply to an Anonymous Inbox message from leaking
+    # into an active Group Chat or 1-on-1 chat!
+    replied_to = getattr(message, "reply_to_message", None)
+    is_inbox_msg, inbox_thread_token = inbox_message_tracker.is_inbox_bot_message(user_id, replied_to)
+    if is_inbox_msg:
+        kb = (
+            InlineKeyboardMarkup(
+                inline_keyboard=[
+                    [InlineKeyboardButton(text="💬 Reply to This Inbox Thread", callback_data=f"inbox_reply:{inbox_thread_token}")]
+                ]
+            )
+            if inbox_thread_token
+            else None
+        )
+        await message.answer(
+            "⚠️ <b>Message NOT sent to your active chat!</b>\n\n"
+            "It looks like you swipe-replied to an <b>Anonymous Inbox</b> message.\n"
+            "To keep your active chat separate and avoid accidental leaks, please tap <b>💬 Reply</b> "
+            "below (or under that inbox message) instead of swipe-replying.",
+            reply_markup=kb,
+            parse_mode="HTML",
+        )
+        return
+
     media_group_id = getattr(message, "media_group_id", None)
 
     # Check if user is an active group chat member; route exclusively through group relay engine

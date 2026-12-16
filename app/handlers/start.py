@@ -13,6 +13,7 @@ from app.database.crud import (
     get_or_create_user,
     get_public_community_stats,
     get_user,
+    get_user_active_group_member,
     get_user_blocks,
     set_user_bot_blocked,
     set_user_typing_preference,
@@ -120,6 +121,21 @@ async def handle_start(
             )
             return
 
+        # 1b. User is currently in an active anonymous group chat
+        active_group_res = await get_user_active_group_member(session, user_id=user_id)
+        if active_group_res is not None:
+            active_member, active_group = active_group_res
+            await state.clear()
+            await message.answer(
+                f"👥 <b>You are currently in an active group chat!</b> 🎭\n\n"
+                f"• <b>Group:</b> {html.escape(active_group.name)}\n"
+                f"• <b>Nickname:</b> <b>{html.escape(active_member.nickname)}</b>\n\n"
+                "Any message you send here is shared with the group. Use /menu for all group controls, or /leave to exit.",
+                reply_markup=get_open_main_menu_keyboard("🏠 Open Main Menu"),
+                parse_mode="HTML",
+            )
+            return
+
         # 2. User is currently waiting in the search queue
         if user.is_searching:
             await state.clear()
@@ -182,6 +198,15 @@ async def handle_profile_reset(message: Message, state: FSMContext) -> None:
             )
             return
 
+        active_grp = await get_user_active_group_member(session, user_id=user_id)
+        if active_grp is not None:
+            await message.answer(
+                f"⚠️ <b>Cannot update profile during an active group chat!</b>\n\n"
+                f"You are currently in <b>{html.escape(active_grp[1].name)}</b>. Send /leave first before updating your profile.",
+                parse_mode="HTML",
+            )
+            return
+
         if user.sex and user.sex_updated_at:
             now = datetime.now(timezone.utc)
             updated_at = (
@@ -219,6 +244,15 @@ async def handle_preferences_command(message: Message, state: FSMContext) -> Non
             await message.answer(
                 "⚠️ <b>Cannot update preferences during an active chat!</b>\n\n"
                 "Please end your current chat with /stop before updating preferences.",
+                parse_mode="HTML",
+            )
+            return
+
+        active_grp = await get_user_active_group_member(session, user_id=user_id)
+        if active_grp is not None:
+            await message.answer(
+                f"⚠️ <b>Cannot update preferences during an active group chat!</b>\n\n"
+                f"You are currently in <b>{html.escape(active_grp[1].name)}</b>. Send /leave first before editing preferences.",
                 parse_mode="HTML",
             )
             return
@@ -323,12 +357,22 @@ async def handle_open_preferences_from_search(callback: CallbackQuery, state: FS
 
 @router.message(Command("cancel"))
 async def handle_cancel(message: Message, state: FSMContext) -> None:
-    """Cancel any active input/FSM state without interrupting an active chat."""
+    """Cancel any active input/FSM state without interrupting an active 1-on-1 or group chat."""
     current_state = await state.get_state()
     await state.clear()
     user_id = message.from_user.id
 
     async with get_db_session() as session:
+        active_group_res = await get_user_active_group_member(session, user_id=user_id)
+        if active_group_res is not None:
+            _, active_group = active_group_res
+            await message.answer(
+                "✅ <b>Action cancelled.</b>\n\n"
+                f"You are still in <b>{html.escape(active_group.name)}</b> — continue chatting! 🎭",
+                parse_mode="HTML",
+            )
+            return
+
         user = await get_or_create_user(session, user_id=user_id)
         if user.current_partner_id is not None:
             await message.answer(
@@ -342,6 +386,28 @@ async def handle_cancel(message: Message, state: FSMContext) -> None:
         await message.answer("✅ <b>Action cancelled.</b>", parse_mode="HTML")
     else:
         await message.answer("💬 No active action to cancel.", parse_mode="HTML")
+
+
+@router.callback_query(F.data == "fsm_cancel_resume")
+async def handle_fsm_cancel_resume_callback(callback: CallbackQuery, state: FSMContext) -> None:
+    """Cancel any active FSM prompt via inline button and confirm active chat resumed."""
+    from app.services.chat_isolation import format_active_chat_resumed_notice, get_active_chat_context
+
+    await state.clear()
+    async with get_db_session() as session:
+        active_ctx = await get_active_chat_context(session, user_id=callback.from_user.id)
+    resumed_note = format_active_chat_resumed_notice(active_ctx)
+    try:
+        await callback.message.edit_text(
+            f"✅ <b>Action cancelled.</b>{resumed_note}",
+            parse_mode="HTML",
+        )
+    except Exception:
+        await callback.message.answer(
+            f"✅ <b>Action cancelled.</b>{resumed_note}",
+            parse_mode="HTML",
+        )
+    await callback.answer("Action cancelled.")
 
 
 @router.message(Command("suggestion"))
