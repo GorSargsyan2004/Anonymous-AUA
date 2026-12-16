@@ -1822,6 +1822,7 @@ async def list_public_anonymous_group_chats(
     session: AsyncSession,
     search_query: str = "",
     open_only: bool = False,
+    category: str = "",
 ) -> List[Tuple[GroupChat, int]]:
     """Query active bot anonymous GroupChat rows with their active participant counts.
 
@@ -1846,8 +1847,12 @@ async def list_public_anonymous_group_chats(
             or_(
                 GroupChat.name.ilike(q),
                 GroupChat.description.ilike(q),
+                GroupChat.current_topic.ilike(q),
             )
         )
+
+    if category and category.strip() and category.strip().lower() != "all":
+        conditions.append(GroupChat.category == category.strip().lower())
 
     if open_only:
         conditions.append(active_cnt_col < GroupChat.max_participants)
@@ -1860,6 +1865,23 @@ async def list_public_anonymous_group_chats(
     )
     res = await session.execute(stmt)
     return [(row[0], int(row[1] or 0)) for row in res.all()]
+
+
+async def get_public_anonymous_group_category_counts(
+    session: AsyncSession,
+) -> Dict[str, int]:
+    """Return active group counts grouped by category key (for web filter pills)."""
+    stmt = (
+        select(GroupChat.category, func.count(GroupChat.id))
+        .where(GroupChat.is_active.is_(True))
+        .group_by(GroupChat.category)
+    )
+    res = await session.execute(stmt)
+    counts: Dict[str, int] = {}
+    for cat_key, cnt in res.all():
+        key = (cat_key or "discussion").strip().lower()
+        counts[key] = counts.get(key, 0) + int(cnt or 0)
+    return counts
 
 
 async def update_telegram_group(

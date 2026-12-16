@@ -76,7 +76,12 @@ async def handle_start(
             raw_group_id = args[6:]
             await handle_group_deeplink(message=message, raw_group_id=raw_group_id, state=state, bot=bot)
             return
-        elif args in ("groups", "rooms", "groups_create"):
+        elif args == "groups_create":
+            from app.handlers.group_chats import handle_group_create_deeplink
+
+            await handle_group_create_deeplink(message=message, state=state)
+            return
+        elif args in ("groups", "rooms"):
             from app.handlers.group_chats import handle_groups_command
 
             await handle_groups_command(message=message, state=state)
@@ -642,7 +647,7 @@ async def handle_help_command(message: Message) -> None:
     """Briefly display all available user commands and how to use the bot."""
     help_text = (
         "🎭 <b>Anonymous AUA — Help & Commands Guide</b> 🥷\n"
-        "━━━━━━━━━━━━━━━━━━━━━━━━━━━━\n\n"
+        "━━━━━━━━━━━━━━━━━━━━━━━━━━\n\n"
         "⚡ <b>Core Chat Commands:</b>\n"
         "• /search — Find an anonymous partner matching your preferences\n"
         "• /next — Skip to the next conversation partner\n"
@@ -686,7 +691,7 @@ async def handle_safety_command(message: Message) -> None:
     """Display comprehensive security, anti-scam, and blackmail protection facts."""
     safety_text = (
         "🛡️ <b>Anonymous AUA — Privacy & Safety Shield</b> 🥷\n"
-        "━━━━━━━━━━━━━━━━━━━━━━━━━━━━\n"
+        "━━━━━━━━━━━━━━━━━━━━━━━━━━\n"
         "Your safety and peace of mind are our highest priorities. Here is how Anonymous AUA protects you:\n\n"
         "🔒 <b>1. Zero Identity Exposure:</b>\n"
         "• <b>No Phone Numbers:</b> Telegram never reveals your phone number or account credentials to partners.\n"
@@ -705,7 +710,7 @@ async def handle_safety_command(message: Message) -> None:
         "• Type /report — Instantly disconnects, blocks the user, and alerts AUA admins with your evidence (text or screenshots).\n"
         "• Tap /blocklist — Verify and manage blocked users.\n"
         "• Use /stop — Terminate the chat at any second.\n"
-        "━━━━━━━━━━━━━━━━━━━━━━━━━━━━\n"
+        "━━━━━━━━━━━━━━━━━━━━━━━━━━\n"
         "<i>Have questions or need assistance? Send /suggestion to speak with bot admins.</i>"
     )
     await message.answer(safety_text, parse_mode="HTML")
@@ -713,7 +718,7 @@ async def handle_safety_command(message: Message) -> None:
 
 PRIVACY_OVERVIEW_TEXT = (
     "📜 <b>Privacy Policy & Community Code of Conduct</b> 🛡️\n"
-    "━━━━━━━━━━━━━━━━━━━━━━━━━━━━\n"
+    "━━━━━━━━━━━━━━━━━━━━━━━━━━\n"
     "<b>Anonymous AUA Chat Bot</b>\n"
     "<i>Effective Date: October 2026</i>\n\n"
     "Welcome to the <b>Anonymous AUA Chat Bot</b>. This is an independent, student-developed "
@@ -729,7 +734,7 @@ PRIVACY_OVERVIEW_TEXT = (
 
 PRIVACY_DATA_TEXT = (
     "🛡️ <b>1. How Your Anonymity & Data Are Protected</b> 🔒\n"
-    "━━━━━━━━━━━━━━━━━━━━━━━━━━━━\n\n"
+    "━━━━━━━━━━━━━━━━━━━━━━━━━━\n\n"
     "<b>1.1 Data Stored in Our Database (PostgreSQL):</b>\n"
     "To match compatible partners and maintain community quality, the Bot stores only:\n"
     "• <b>Telegram User ID:</b> Used strictly to route messages and maintain account state. Your ID, name, and @username are <b>never</b> shown to your chat partner.\n"
@@ -745,7 +750,7 @@ PRIVACY_DATA_TEXT = (
 
 PRIVACY_RULES_TEXT = (
     "⚖️ <b>2. Code of Conduct & Mutual AI Judging Rules</b> 📜\n"
-    "━━━━━━━━━━━━━━━━━━━━━━━━━━━━\n"
+    "━━━━━━━━━━━━━━━━━━━━━━━━━━\n"
     "When a report is submitted, the AI Moderator evaluates the <b>entire conversation context</b> and judges <b>BOTH</b> the <code>Reported_User</code> and the <code>Reporter</code>. Either or both participants may be penalized (<code>-1</code> to <code>-10</code> priority points, temporary/permanent ban, or identity unmasking for illegal acts).\n\n"
     "🚫 <b>Rule A: Privacy Violations & Anti-Doxxing (Strictly Enforced)</b>\n"
     "1. <b>Non-Consensual Identity Exposure (Doxxing):</b> Sharing, guessing, or threatening to expose another student's real full name, phone number, address, student ID, social media, or private photos without explicit consent (<b>Penalty: -6 to -10 priority + Block</b>).\n"
@@ -762,14 +767,14 @@ PRIVACY_RULES_TEXT = (
     "3. <b>Frivolous False Reports:</b> Reporting an innocent partner out of spite results in a <b>-2 to -5 priority penalty applied to the Reporter</b>.\n\n"
     "🚨 <b>Rule D: Illegal Content & Emergency Identity Unmasking</b>\n"
     "Anonymity is forfeited <b>only</b> for Tier 3 Illegal / Extreme Violations (CSAM, credible threats of violence/terrorism, extortion, non-consensual intimate images). The perpetrator is immediately banned (<code>priority = 0</code>) and their Telegram ID, @username, and violation summary are disclosed to Bot Admins for campus safety or law enforcement referral.\n\n"
-    "━━━━━━━━━━━━━━━━━━━━━━━━━━━━\n"
+    "━━━━━━━━━━━━━━━━━━━━━━━━━━\n"
     "🗑️ <b>3. Data Deletion & User Rights</b>\n"
     "You may permanently delete your profile, preferences, and priority record at any time using <b>/delete_me</b>."
 )
 
 DELETE_ME_WARNING_TEXT = (
     "⚠️ <b>Delete Account & All Data?</b>\n"
-    "━━━━━━━━━━━━━━━━━━━━━━━━━━━━\n"
+    "━━━━━━━━━━━━━━━━━━━━━━━━━━\n"
     "This will <b>permanently erase</b> your account from the Anonymous AUA database:\n"
     "• Profile, gender, and matchmaking preferences\n"
     "• Priority score and feedback ratings\n"
@@ -883,7 +888,7 @@ async def handle_delete_me_confirm_callback(callback: CallbackQuery, bot: Bot, s
 
     await callback.message.edit_text(
         "🗑️ <b>Your account and data have been permanently deleted.</b>\n"
-        "━━━━━━━━━━━━━━━━━━━━━━━━━━━━\n"
+        "━━━━━━━━━━━━━━━━━━━━━━━━━━\n"
         "All profile information, preferences, priority score, and link records associated "
         "with your Telegram account have been completely wiped from our database.\n\n"
         "If you ever wish to return to Anonymous AUA, send /start to create a fresh profile. Thank you! 👋",

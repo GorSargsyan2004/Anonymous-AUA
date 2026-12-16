@@ -101,6 +101,7 @@ from app.database.web_crud import (
     list_anon_post_comments,
     list_anonymous_public_posts,
     list_have_need_posts,
+    get_public_anonymous_group_category_counts,
     list_public_anonymous_group_chats,
     list_spam_chat_messages_for_user,
     list_telegram_groups,
@@ -2677,38 +2678,70 @@ async def api_delete_have_need(request: web.Request) -> web.Response:
 
 @routes.get("/api/anonymous/groups")
 async def api_list_anonymous_group_chats(request: web.Request) -> web.Response:
-    """Return active Telegram bot Anonymous Group Chats with safe public metadata and deep-link join URLs."""
+    """Return active Telegram bot Anonymous Group Chats with safe public metadata, categories, and live pulse."""
+    from app.database.models import GROUP_CHAT_CATEGORIES, get_group_category_meta, normalize_group_category
+
     client_ip = get_client_ip(request)
     allowed, retry = check_rate_limit("anon_groups_read", client_ip, max_calls=90, window_sec=60)
     if not allowed:
         return web.json_response({"error": f"Rate limit reached. Please wait {retry}s."}, status=429)
 
     q = (request.query.get("q") or "").strip()[:100]
+    category_filter = (request.query.get("category") or "").strip().lower()
+    if category_filter == "all":
+        category_filter = ""
     open_only = (request.query.get("open_only") or "").strip().lower() in ("1", "true", "yes")
-    bot_username = getattr(settings, "BOT_USERNAME", None) or "aua_anonymous_bot"
+    bot_username = getattr(settings, "BOT_USERNAME", None) or getattr(settings, "bot_username", None) or "aua_anonymous_bot"
 
     async with get_db_session() as session:
         rows = await list_public_anonymous_group_chats(
             session=session,
             search_query=q,
             open_only=open_only,
+            category=category_filter,
         )
+        category_counts = await get_public_anonymous_group_category_counts(session)
+
+    now_utc = datetime.now(timezone.utc)
+    total_active_groups = sum(category_counts.values())
 
     groups_payload = []
     for grp, active_count in rows:
         is_full = active_count >= grp.max_participants
+        cat_key = normalize_group_category(getattr(grp, "category", None))
+        cat_meta = get_group_category_meta(cat_key)
+
+        last_act = grp.last_activity_at
+        seconds_since_activity = None
+        is_live = False
+        if last_act is not None:
+            last_utc = last_act if last_act.tzinfo else last_act.replace(tzinfo=timezone.utc)
+            seconds_since_activity = max(0, int((now_utc - last_utc).total_seconds()))
+            is_live = seconds_since_activity <= 600
+
         groups_payload.append(
             {
                 "id": grp.id,
                 "name": grp.name,
                 "description": grp.description if (grp.description and grp.description.strip()) else None,
+                "category": cat_key,
+                "category_label": cat_meta["label"],
+                "category_emoji": cat_meta["emoji"],
+                "current_topic": (
+                    str(grp.current_topic).strip()
+                    if (getattr(grp, "current_topic", None) and str(grp.current_topic).strip())
+                    else None
+                ),
+                "ama_host_enabled": bool(getattr(grp, "ama_host_enabled", False)),
                 "current_participants": active_count,
                 "max_participants": grp.max_participants,
                 "is_full": is_full,
                 "allowed_gender": grp.allowed_gender,
                 "allowed_orientation": grp.allowed_orientation,
                 "verified_only": bool(grp.verified_only),
-                "last_activity_at": grp.last_activity_at.isoformat() if grp.last_activity_at else None,
+                "last_activity_at": last_act.isoformat() if last_act else None,
+                "seconds_since_activity": seconds_since_activity,
+                "is_live": is_live,
                 "join_url": f"https://t.me/{bot_username}?start=group_{grp.id}",
             }
         )
@@ -2717,6 +2750,10 @@ async def api_list_anonymous_group_chats(request: web.Request) -> web.Response:
         {
             "ok": True,
             "bot_username": bot_username,
+            "create_url": f"https://t.me/{bot_username}?start=groups_create",
+            "total_active_groups": total_active_groups,
+            "categories": GROUP_CHAT_CATEGORIES,
+            "category_counts": category_counts,
             "groups": groups_payload,
         }
     )
@@ -2813,7 +2850,7 @@ async def api_report_anonymous_post(request: web.Request) -> web.Response:
         preview_txt = html.escape((post_obj.content_text if post_obj else "")[:350])
         alert_msg = (
             f"🚩 <b>Anonymous Post #{post_id} Auto-Hidden (Tier 3 Moderation)</b>\n"
-            f"━━━━━━━━━━━━━━━━━━━━━━━━━━━━\n"
+            f"━━━━━━━━━━━━━━━━━━━━━━━━━━\n"
             f"• <b>Unique Community Reports:</b> {res.get('report_count')}/{ANON_POST_REPORT_HIDE_THRESHOLD}\n"
             f"• <b>Status:</b> Hidden from live feed\n\n"
             f"💬 <b>Post Content:</b>\n<i>{preview_txt}</i>"
@@ -3377,7 +3414,7 @@ async def api_reply_anonymous_inbox(request: web.Request) -> web.Response:
                     chat_id=msg_obj.sender_id,
                     text=(
                         "💬 <b>Anonymous Inbox Reply Received!</b> 🎭\n"
-                        "━━━━━━━━━━━━━━━━━━━━━━━━━━━━\n\n"
+                        "━━━━━━━━━━━━━━━━━━━━━━━━━━\n\n"
                         f"{html.escape(reply_text)}"
                     ),
                     reply_markup=kb,

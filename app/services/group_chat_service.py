@@ -3,6 +3,7 @@
 import asyncio
 from collections import OrderedDict
 from datetime import datetime, timezone
+import hashlib
 import html
 import logging
 import random
@@ -17,19 +18,28 @@ from aiogram.exceptions import (
     TelegramForbiddenError,
     TelegramRetryAfter,
 )
-from aiogram.types import Message, MessageReactionUpdated
+from aiogram.types import InlineKeyboardButton, InlineKeyboardMarkup, Message, MessageReactionUpdated
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.database.crud import (
     close_group_chat_by_id,
     get_active_group_members,
+    get_group_chat_by_id,
     get_inactive_group_chats_for_closure,
     get_user,
     leave_group_chat,
+    pop_eligible_group_waitlist_users,
     record_group_chat_message,
+    set_group_member_muted,
     update_group_chat_message_content,
 )
-from app.database.models import GroupChat, GroupChatMember
+from app.database.models import (
+    GroupChat,
+    GroupChatMember,
+    GroupChatPoll,
+    get_group_category_meta,
+    normalize_group_category,
+)
 from app.services.link_shield import URL_REGEX, link_shield
 
 logger = logging.getLogger(__name__)
@@ -355,21 +365,199 @@ class GroupSlowModeTracker:
         self._notified_albums.clear()
 
 
+# Deterministic color-dot palette for per-member visual readability in group chats
+MEMBER_COLOR_DOTS: List[str] = [
+    "🔵", "🟣", "🟢", "🟠", "🔴", "🟡", "🩵", "🩷", "🟤", "⚪",
+]
+
+# Category-aware icebreaker prompts (used by /icebreaker and welcome prompt button)
+GROUP_ICEBREAKERS: Dict[str, List[str]] = {
+    "discussion": [
+        "What's one small change that would instantly make campus life at AUA twice as good?",
+        "What's a skill you wish you had started learning two years earlier?",
+        "If you could audit any AUA class with zero homework or exams, which one would it be?",
+        "What's an underrated spot in Yerevan where you actually get things done?",
+        "What's something you recently changed your mind about?",
+        "If everyone had to take one non-major class before graduating, what should it be?",
+        "What's a habit that quietly improved your semester the most?",
+        "What's one piece of advice you'd give an incoming AUA freshman?",
+    ],
+    "debate": [
+        "Hot take: Group projects prepare you for real life more than exams do. Agree or disagree?",
+        "Should universities drop attendance grades completely if students pass the exams?",
+        "Is AI making university degrees more valuable or less valuable?",
+        "Morning classes (8:30 AM) vs. evening classes (6:30 PM) — which is objectively worse?",
+        "Should grading be mostly project-based or exam-based? Defend your side.",
+        "Is networking during university actually more important than your GPA?",
+        "Should general education (GenEd) requirements be cut in half?",
+        "Remote work right out of university vs. going into an office — which builds a better career?",
+    ],
+    "killing_time": [
+        "What's the weirdest rabbit hole you fell into on YouTube or TikTok recently?",
+        "If your current semester were a movie genre, what would the title be?",
+        "Unpopular food opinion — what's a popular food everyone loves that you secretly dislike?",
+        "What's the most spontaneous thing you've done this year?",
+        "If you could teleport anywhere for just 3 hours right now, where are you going?",
+        "What's a song you've had on repeat way too many times lately?",
+        "Coffee, tea, energy drinks, or pure chaos — what's keeping you awake today?",
+        "What's the funniest typo or message you've ever sent to the wrong person?",
+    ],
+    "interview_ama": [
+        "What's the biggest misconception people have about your major, job, or experience?",
+        "If you had to start over from day one, what's the first thing you'd do differently?",
+        "What's one behind-the-scenes detail people rarely hear about?",
+        "What was the hardest decision you've had to make recently?",
+        "What question do you wish more people would ask you?",
+        "What's a mistake that taught you more than any success?",
+        "What does a realistic average day actually look like for you?",
+    ],
+    "confessions_vent": [
+        "What's something small that's been low-key stressing you out this week?",
+        "What's a totally harmless secret or petty annoyance you want to get off your chest?",
+        "What's something you're proud of lately that you haven't told anyone about?",
+        "When was the last time you genuinely felt burnt out, and what helped you recover?",
+        "What's an unspoken rule of student life that nobody warns you about?",
+        "If you could pause time for 48 hours just to catch up or rest, what would you do first?",
+        "What's something you wish people around you understood better?",
+    ],
+    "study_academics": [
+        "What's your go-to study technique when a midterm is 48 hours away?",
+        "Which course at AUA ended up being way harder (or way better) than you expected?",
+        "Pomodoro, all-nighter, or steady daily review — what actually works for you?",
+        "Library silent zone, café noise, or bedroom desk — where do you focus best?",
+        "What's the best free tool, resource, or workflow that saved you hours this semester?",
+        "How do you recover when you bomb a quiz or assignment early in the term?",
+        "What's one class topic that finally clicked after confusing you for weeks?",
+    ],
+    "games_trivia": [
+        "Quick round: Two Truths and a Lie! Drop 3 statements and let the room guess the lie.",
+        "Word association! I'll start with: 'MIDTERM' — reply with the first word that comes to mind.",
+        "Would you rather: Never wait in any line again, or only need 4 hours of sleep forever?",
+        "Unpopular gaming take: Which 'classic' game do you think is overrated?",
+        "Trivia challenge: Someone drop a tricky trivia question and see who gets it without Googling!",
+        "Story chain: Start a story with one sentence, and the next person adds the plot twist.",
+        "Rank these 3 on a scale of 1–10: Chess, Mafia/Werewolf, Mario Kart.",
+    ],
+    "interests_fandoms": [
+        "What movie, show, or book do you wish you could erase from memory just to experience again?",
+        "Drop a 10/10 album or artist recommendation that most people here probably haven't heard.",
+        "What hobby did you pick up that unexpectedly became a huge part of your life?",
+        "Which fictional universe would you actually survive in (and which would end you on day 1)?",
+        "What's a niche interest you could give a 20-minute presentation on with zero prep?",
+        "Subtitles or dubs? Books before movies or movies first? Share your hill to die on.",
+        "What's one comfort show or playlist you always come back to?",
+    ],
+}
+
+ICEBREAKER_COOLDOWN_SECONDS = 60.0
+
+
+def get_member_color_dot(group_id: int, user_id: int) -> str:
+    """Return a deterministic color dot emoji for a member within a specific group."""
+    digest = hashlib.sha256(f"{group_id}:{user_id}".encode("utf-8")).digest()
+    return MEMBER_COLOR_DOTS[digest[0] % len(MEMBER_COLOR_DOTS)]
+
+
+def validate_group_topic(raw_topic: str) -> Tuple[bool, str, str]:
+    """Validate a group topic/prompt (3-200 chars, no URLs/profanity)."""
+    cleaned = strip_control_chars(raw_topic)
+    if len(cleaned) < 3 or len(cleaned) > 200:
+        return False, cleaned, "Topic must be between 3 and 200 characters."
+    if URL_REGEX.search(cleaned) or "t.me/" in cleaned.lower():
+        return False, cleaned, "Topic cannot contain external URLs or invite links."
+    if _PROFANITY_PATTERNS.search(cleaned):
+        return False, cleaned, "Topic contains prohibited language. Please keep it clean."
+    return True, cleaned, ""
+
+
+class GroupIcebreakerTracker:
+    """Per-group 60s cooldown and recent-prompt deduplication for /icebreaker."""
+
+    def __init__(self) -> None:
+        self._last_used_ts: Dict[int, float] = {}
+        self._last_prompt: Dict[int, str] = {}
+
+    def check_cooldown(self, group_id: int, cooldown_seconds: float = ICEBREAKER_COOLDOWN_SECONDS) -> Tuple[bool, int]:
+        now = time.monotonic()
+        last = self._last_used_ts.get(group_id, 0.0)
+        if last > 0.0 and (now - last) < cooldown_seconds:
+            return False, max(1, int(cooldown_seconds - (now - last)))
+        return True, 0
+
+    def pick_and_record(self, group_id: int, category: Optional[str]) -> str:
+        cat_key = normalize_group_category(category)
+        pool = GROUP_ICEBREAKERS.get(cat_key) or GROUP_ICEBREAKERS["discussion"]
+        prev = self._last_prompt.get(group_id)
+        choices = [p for p in pool if p != prev] or list(pool)
+        chosen = random.choice(choices)
+        self._last_used_ts[group_id] = time.monotonic()
+        self._last_prompt[group_id] = chosen
+        return chosen
+
+    def clear_group(self, group_id: int) -> None:
+        self._last_used_ts.pop(group_id, None)
+        self._last_prompt.pop(group_id, None)
+
+    def clear_for_testing(self) -> None:
+        self._last_used_ts.clear()
+        self._last_prompt.clear()
+
+
+class GroupPollMessageTracker:
+    """Tracks delivered Telegram message IDs for each active in-group poll so votes live-update all cards."""
+
+    MAX_TRACKED_POLLS = 200
+
+    def __init__(self) -> None:
+        # poll_id -> Dict[user_id, telegram_message_id]
+        self._poll_messages: "OrderedDict[int, Dict[int, int]]" = OrderedDict()
+
+    def record(self, poll_id: int, user_id: int, message_id: int) -> None:
+        if poll_id not in self._poll_messages:
+            if len(self._poll_messages) >= self.MAX_TRACKED_POLLS:
+                self._poll_messages.popitem(last=False)
+            self._poll_messages[poll_id] = {}
+        self._poll_messages[poll_id][user_id] = message_id
+
+    def get_messages(self, poll_id: int) -> Dict[int, int]:
+        return dict(self._poll_messages.get(poll_id, {}))
+
+    def clear_for_testing(self) -> None:
+        self._poll_messages.clear()
+
+
 group_reply_buffer = GroupReplyBuffer()
 group_slow_mode = GroupSlowModeTracker()
+group_icebreaker_tracker = GroupIcebreakerTracker()
+group_poll_tracker = GroupPollMessageTracker()
 
 
-def format_group_text_message(nickname: str, raw_text: str) -> str:
-    """Format a text message with HTML-escaped nickname attribution."""
+def format_group_text_message(
+    nickname: str,
+    raw_text: str,
+    color_dot: Optional[str] = None,
+    is_ama_host: bool = False,
+) -> str:
+    """Format a text message with optional color dot, AMA host badge, and HTML-escaped nickname attribution."""
     safe_nick = html.escape(nickname)
     safe_text = html.escape(raw_text or "")
-    return f"<b>{safe_nick}:</b>\n{safe_text}"
+    prefix = f"{color_dot} " if color_dot else ""
+    if is_ama_host:
+        return f"{prefix}<b>{safe_nick}</b> 🎙️ <i>[AMA Host]</i>:\n{safe_text}"
+    return f"{prefix}<b>{safe_nick}:</b>\n{safe_text}"
 
 
-def format_group_media_caption(nickname: str, raw_caption: Optional[str] = None) -> str:
-    """Format an HTML caption with embedded nickname, safely truncated to 1024 chars."""
+def format_group_media_caption(
+    nickname: str,
+    raw_caption: Optional[str] = None,
+    color_dot: Optional[str] = None,
+    is_ama_host: bool = False,
+) -> str:
+    """Format an HTML caption with embedded nickname, optional color dot & AMA Host tag, truncated to 1024 chars."""
     safe_nick = html.escape(nickname)
-    header = f"<b>{safe_nick}</b>"
+    prefix = f"{color_dot} " if color_dot else ""
+    host_tag = " 🎙️ <i>[AMA Host]</i>" if is_ama_host else ""
+    header = f"{prefix}<b>{safe_nick}</b>{host_tag}"
     if not raw_caption or not raw_caption.strip():
         return header
 
@@ -386,10 +574,45 @@ def format_group_media_caption(nickname: str, raw_caption: Optional[str] = None)
     return result
 
 
-def format_non_captionable_attribution(nickname: str) -> str:
+def format_non_captionable_attribution(
+    nickname: str,
+    color_dot: Optional[str] = None,
+    is_ama_host: bool = False,
+) -> str:
     """Format follow-up reply attribution for stickers and video notes."""
     safe_nick = html.escape(nickname)
-    return f"👤 <b>{safe_nick}</b>"
+    prefix = f"{color_dot} " if color_dot else ""
+    host_tag = " 🎙️ <i>[AMA Host]</i>" if is_ama_host else ""
+    return f"{prefix}👤 <b>{safe_nick}</b>{host_tag}"
+
+
+def format_group_poll_html(
+    question: str,
+    creator_nickname: str,
+    options: List[str],
+    counts: List[int],
+    total_votes: int,
+) -> str:
+    """Render an anonymous quick poll card with live percentages and visual bars."""
+    safe_q = html.escape(question)
+    safe_creator = html.escape(creator_nickname)
+    lines = [
+        f"📊 <b>Anonymous Poll</b> <i>(by {safe_creator})</i>",
+        f"<b>{safe_q}</b>",
+        "",
+    ]
+    bar_width = 8
+    for idx, opt in enumerate(options):
+        cnt = counts[idx] if idx < len(counts) else 0
+        pct = int(round((cnt / total_votes) * 100)) if total_votes > 0 else 0
+        filled = int(round((cnt / total_votes) * bar_width)) if total_votes > 0 else 0
+        bar = "▓" * filled + "░" * (bar_width - filled)
+        lines.append(f"<b>{idx + 1}.</b> {html.escape(opt)}")
+        lines.append(f"<code>{bar}</code> {pct}% ({cnt})")
+    lines.append("")
+    vote_word = "vote" if total_votes == 1 else "votes"
+    lines.append(f"🗳️ <i>{total_votes} anonymous {vote_word} • Tap an option to vote or change your vote</i>")
+    return "\n".join(lines)
 
 
 def extract_message_type_and_meta(message: Message) -> Tuple[str, Optional[str], Optional[str], bool]:
@@ -468,17 +691,68 @@ async def _send_with_retry_after(coro_factory):
         return await coro_factory()
 
 
+async def notify_group_waitlist_if_open(
+    bot: Bot,
+    session: AsyncSession,
+    group_id: int,
+) -> int:
+    """If an active group now has an open slot, notify waitlisted eligible users with a 1-tap Join button."""
+    group = await get_group_chat_by_id(session, group_id)
+    if not group or not group.is_active:
+        return 0
+
+    waitlist_uids = await pop_eligible_group_waitlist_users(session, group_id)
+    if not waitlist_uids:
+        return 0
+
+    cat_meta = get_group_category_meta(getattr(group, "category", None))
+    safe_name = html.escape(group.name)
+    kb = InlineKeyboardMarkup(
+        inline_keyboard=[
+            [
+                InlineKeyboardButton(text="✅ Join Group Now", callback_data=f"grp_join:{group_id}"),
+                InlineKeyboardButton(text="👁 View Details", callback_data=f"grp_view:{group_id}"),
+            ]
+        ]
+    )
+    msg_text = (
+        f"🔔 <b>Spot Opened in Group Chat!</b>\n\n"
+        f"{cat_meta['emoji']} <b>{safe_name}</b> now has an open seat.\n"
+        f"Tap below to grab the spot before it fills up!"
+    )
+
+    notified = 0
+    for uid in waitlist_uids:
+        try:
+            await _send_with_retry_after(
+                lambda target_uid=uid: bot.send_message(
+                    chat_id=target_uid,
+                    text=msg_text,
+                    parse_mode="HTML",
+                    reply_markup=kb,
+                )
+            )
+            notified += 1
+        except Exception as e:
+            logger.debug("Could not notify waitlist user %s for group %s: %s", uid, group_id, e)
+    return notified
+
+
 async def broadcast_group_system_message(
     bot: Bot,
     session: AsyncSession,
     group_id: int,
     html_text: str,
     exclude_user_id: Optional[int] = None,
+    include_muted: bool = False,
 ) -> None:
     """Broadcast a system message (join, leave, AI moderation notice) to all active members of a group."""
     members = await get_active_group_members(session, group_id)
+    spot_freed = False
     for m in members:
         if exclude_user_id is not None and m.user_id == exclude_user_id:
+            continue
+        if not include_muted and getattr(m, "is_muted", False):
             continue
         try:
             await _send_with_retry_after(
@@ -495,10 +769,100 @@ async def broadcast_group_system_message(
             ):
                 logger.info("Deactivating unreachable group member %s in group %s: %s", m.user_id, group_id, e)
                 res = await leave_group_chat(session, user_id=m.user_id, group_id=group_id)
-                if res and res[3]:
-                    group_reply_buffer.clear_group(group_id)
+                if res:
+                    if res[3]:
+                        group_reply_buffer.clear_group(group_id)
+                        group_icebreaker_tracker.clear_group(group_id)
+                    else:
+                        spot_freed = True
         except Exception as e:
             logger.debug("Error sending system message to member %s in group %s: %s", m.user_id, group_id, e)
+
+    if spot_freed:
+        await notify_group_waitlist_if_open(bot, session, group_id)
+
+
+async def broadcast_group_poll(
+    bot: Bot,
+    session: AsyncSession,
+    group_id: int,
+    poll: GroupChatPoll,
+    options: List[str],
+    counts: List[int],
+    total_votes: int,
+    reply_markup: InlineKeyboardMarkup,
+) -> int:
+    """Send an anonymous quick poll card to all active non-muted group members and track message IDs."""
+    text_html = format_group_poll_html(
+        question=poll.question,
+        creator_nickname=poll.creator_nickname,
+        options=options,
+        counts=counts,
+        total_votes=total_votes,
+    )
+    members = await get_active_group_members(session, group_id)
+    delivered = 0
+    for m in members:
+        if getattr(m, "is_muted", False) and m.user_id != poll.creator_user_id:
+            continue
+        try:
+            sent = await _send_with_retry_after(
+                lambda uid=m.user_id: bot.send_message(
+                    chat_id=uid,
+                    text=text_html,
+                    parse_mode="HTML",
+                    reply_markup=reply_markup,
+                )
+            )
+            if sent is not None and getattr(sent, "message_id", None) is not None:
+                group_poll_tracker.record(poll.id, m.user_id, sent.message_id)
+                delivered += 1
+        except Exception as e:
+            logger.debug("Could not send poll %s to member %s: %s", poll.id, m.user_id, e)
+    return delivered
+
+
+async def refresh_group_poll_messages(
+    bot: Bot,
+    session: AsyncSession,
+    poll: GroupChatPoll,
+    options: List[str],
+    counts: List[int],
+    total_votes: int,
+    reply_markup: InlineKeyboardMarkup,
+) -> None:
+    """Live-update all tracked poll cards in the group with the latest anonymous vote counts."""
+    text_html = format_group_poll_html(
+        question=poll.question,
+        creator_nickname=poll.creator_nickname,
+        options=options,
+        counts=counts,
+        total_votes=total_votes,
+    )
+    msg_map = group_poll_tracker.get_messages(poll.id)
+    if not msg_map:
+        return
+    active_members = await get_active_group_members(session, poll.group_id)
+    active_uids = {m.user_id for m in active_members}
+    for uid, mid in msg_map.items():
+        if uid not in active_uids:
+            continue
+        try:
+            await _send_with_retry_after(
+                lambda target_uid=uid, target_mid=mid: bot.edit_message_text(
+                    chat_id=target_uid,
+                    message_id=target_mid,
+                    text=text_html,
+                    parse_mode="HTML",
+                    reply_markup=reply_markup,
+                )
+            )
+        except TelegramBadRequest as e:
+            if "message is not modified" in str(e).lower():
+                continue
+            logger.debug("Could not refresh poll %s for user %s: %s", poll.id, uid, e)
+        except Exception as e:
+            logger.debug("Error refreshing poll %s for user %s: %s", poll.id, uid, e)
 
 
 async def relay_group_message(
@@ -564,6 +928,18 @@ async def relay_group_message(
         )
         return False, "slow_mode"
 
+    # 2b. Auto-unmute sender if they had muted the room and now send a message
+    if getattr(sender_member, "is_muted", False):
+        await set_group_member_muted(session, group_id, sender_id, False)
+        sender_member.is_muted = False
+        try:
+            await message.answer(
+                "🔔 <i>Room automatically unmuted since you sent a message.</i>",
+                parse_mode="HTML",
+            )
+        except Exception:
+            pass
+
     # 3. Record message in DB (rolling 100 window)
     db_msg = await record_group_chat_message(
         session=session,
@@ -583,9 +959,15 @@ async def relay_group_message(
     replied_to = getattr(message, "reply_to_message", None) or getattr(message, "external_reply", None)
     replied_tg_id = getattr(replied_to, "message_id", None) if replied_to else None
 
-    # 5. Fetch active recipients and sender's show_typing preference
+    # 5. Fetch active non-muted recipients and sender's visual attribution metadata
     active_members = await get_active_group_members(session, group_id)
-    recipients = [m for m in active_members if m.user_id != sender_id]
+    recipients = [
+        m for m in active_members
+        if m.user_id != sender_id and not getattr(m, "is_muted", False)
+    ]
+
+    color_dot = get_member_color_dot(group_id, sender_id)
+    is_ama_host = bool(getattr(group, "ama_host_enabled", False) and sender_id == group.creator_id)
 
     sender_user = await get_user(session, user_id=sender_id)
     show_typing = getattr(sender_user, "show_typing", True) if sender_user is not None else True
@@ -593,6 +975,7 @@ async def relay_group_message(
         show_typing = True
     chat_action = get_group_chat_action_for_msg_type(msg_type)
     send_action_fn = getattr(bot, "send_chat_action", None)
+    spot_freed = False
 
     for recipient in recipients:
         r_uid = recipient.user_id
@@ -615,7 +998,12 @@ async def relay_group_message(
         try:
             sent_msg: Optional[Message] = None
             if msg_type == "text":
-                formatted_text = format_group_text_message(nickname, message.text or "")
+                formatted_text = format_group_text_message(
+                    nickname,
+                    message.text or "",
+                    color_dot=color_dot,
+                    is_ama_host=is_ama_host,
+                )
                 sent_msg = await _send_with_retry_after(
                     lambda uid=r_uid, txt=formatted_text, r_id=reply_to_msg_id: bot.send_message(
                         chat_id=uid,
@@ -625,7 +1013,12 @@ async def relay_group_message(
                     )
                 )
             elif msg_type in ("photo", "video", "animation", "document", "audio", "voice"):
-                caption_html = format_group_media_caption(nickname, getattr(message, "caption", None))
+                caption_html = format_group_media_caption(
+                    nickname,
+                    getattr(message, "caption", None),
+                    color_dot=color_dot,
+                    is_ama_host=is_ama_host,
+                )
                 if msg_type == "photo":
                     sent_msg = await _send_with_retry_after(
                         lambda uid=r_uid, fid=file_id, cap=caption_html, r_id=reply_to_msg_id: bot.send_photo(
@@ -708,7 +1101,11 @@ async def relay_group_message(
                     # Record the sticker/video_note message_id first, then the follow-up tag message_id
                     # while keeping sent_msg.message_id as the primary forward target in fwd[db_msg.id][r_uid]
                     # so reactions on the sticker/video_note map to the sticker itself, and replies to either work!
-                    tag_text = format_non_captionable_attribution(nickname)
+                    tag_text = format_non_captionable_attribution(
+                        nickname,
+                        color_dot=color_dot,
+                        is_ama_host=is_ama_host,
+                    )
                     tag_msg = await _send_with_retry_after(
                         lambda uid=r_uid, txt=tag_text, m_id=sent_msg.message_id: bot.send_message(
                             chat_id=uid,
@@ -735,12 +1132,19 @@ async def relay_group_message(
                     e,
                 )
                 leave_res = await leave_group_chat(session, user_id=r_uid, group_id=group_id)
-                if leave_res and leave_res[3]:
-                    group_reply_buffer.clear_group(group_id)
+                if leave_res:
+                    if leave_res[3]:
+                        group_reply_buffer.clear_group(group_id)
+                        group_icebreaker_tracker.clear_group(group_id)
+                    else:
+                        spot_freed = True
             else:
                 logger.debug("BadRequest relaying to %s in group %s: %s", r_uid, group_id, e)
         except TelegramAPIError as e:
             logger.warning("TelegramAPIError relaying to %s in group %s: %s", r_uid, group_id, e)
+
+    if spot_freed:
+        await notify_group_waitlist_if_open(bot, session, group_id)
 
     return True, ""
 
@@ -807,10 +1211,21 @@ async def relay_group_edited_message(
     )
 
     active_members = await get_active_group_members(session, group_id)
-    active_uids = {m.user_id for m in active_members if m.user_id != sender_id}
+    active_uids = {
+        m.user_id for m in active_members
+        if m.user_id != sender_id and not getattr(m, "is_muted", False)
+    }
 
-    formatted_text = format_group_text_message(nickname, message.text or "") if is_text_edit else ""
-    formatted_caption = format_group_media_caption(nickname, getattr(message, "caption", None)) if is_caption_edit else ""
+    color_dot = get_member_color_dot(group_id, sender_id)
+    is_ama_host = bool(getattr(group, "ama_host_enabled", False) and sender_id == group.creator_id)
+    formatted_text = (
+        format_group_text_message(nickname, message.text or "", color_dot=color_dot, is_ama_host=is_ama_host)
+        if is_text_edit else ""
+    )
+    formatted_caption = (
+        format_group_media_caption(nickname, getattr(message, "caption", None), color_dot=color_dot, is_ama_host=is_ama_host)
+        if is_caption_edit else ""
+    )
 
     for r_uid, target_msg_id in user_msg_map.items():
         if r_uid == sender_id or r_uid not in active_uids:
@@ -867,7 +1282,10 @@ async def relay_group_message_reaction(
         return False, "message_not_in_buffer"
 
     active_members = await get_active_group_members(session, group_id)
-    active_uids = {m.user_id for m in active_members if m.user_id != reactor_id}
+    active_uids = {
+        m.user_id for m in active_members
+        if m.user_id != reactor_id and not getattr(m, "is_muted", False)
+    }
 
     reaction_to_set = event.new_reaction if getattr(event, "new_reaction", None) is not None else []
 
@@ -904,6 +1322,7 @@ async def check_and_close_inactive_group_chats(
             safe_name = html.escape(grp.name)
             notified_uids = await close_group_chat_by_id(session, grp.id)
             group_reply_buffer.clear_group(grp.id)
+            group_icebreaker_tracker.clear_group(grp.id)
             closed_count += 1
 
             closure_msg = (

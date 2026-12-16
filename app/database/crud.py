@@ -7,6 +7,7 @@ from typing import Any, Dict, List, Optional, Tuple
 from sqlalchemy import and_, delete, desc, func, or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
+import json
 import secrets
 
 from app.config import settings
@@ -21,7 +22,11 @@ from app.database.models import (
     GroupChatBan,
     GroupChatMember,
     GroupChatMessage,
+    GroupChatPoll,
+    GroupChatPollVote,
     GroupModerationLog,
+    GroupSpotWaitlist,
+    GROUP_CHAT_CATEGORY_MAP,
     GROUP_CHAT_MAX_CAPACITY,
     GROUP_CHAT_MIN_CAPACITY,
     InboxBlock,
@@ -31,6 +36,7 @@ from app.database.models import (
     Suggestion,
     User,
     UserBlock,
+    normalize_group_category,
 )
 
 
@@ -3171,10 +3177,12 @@ async def list_eligible_active_groups(
     user: User,
     page: int = 1,
     page_size: int = 5,
+    category: Optional[str] = None,
 ) -> Tuple[List[Tuple[GroupChat, int]], int, int]:
     """List active groups that the user is eligible to join, ordered by active member count desc, last_activity_at desc.
 
     Hides groups where the user fails allowed_gender, allowed_orientation, verified_only, or appears in group_chat_bans.
+    Optional `category` filters by a predefined category key.
     Returns:
         (items: List[(GroupChat, active_member_count)], total_count: int, total_pages: int)
     """
@@ -3203,6 +3211,9 @@ async def list_eligible_active_groups(
         GroupChat.is_active.is_(True),
         ~GroupChat.id.in_(banned_group_ids_subq),
     ]
+
+    if category and str(category).strip().lower() in GROUP_CHAT_CATEGORY_MAP:
+        conditions.append(GroupChat.category == str(category).strip().lower())
 
     if not is_verif:
         conditions.append(GroupChat.verified_only.is_(False))
@@ -3250,6 +3261,8 @@ async def create_group_chat_with_creator(
     allowed_orientation: Optional[str],
     verified_only: bool,
     creator_nickname: str,
+    category: str = "discussion",
+    ama_host_enabled: bool = False,
 ) -> Tuple[Optional[GroupChat], Optional[GroupChatMember], str]:
     """Atomically validate anti-lurker, exclusivity, cooldown, and capacity, then create GroupChat + GroupChatMember."""
     if not (GROUP_CHAT_MIN_CAPACITY <= max_participants <= GROUP_CHAT_MAX_CAPACITY):
@@ -3274,11 +3287,15 @@ async def create_group_chat_with_creator(
     clean_name = name.strip()
     clean_desc = description.strip() if description and description.strip() else None
     clean_nick = creator_nickname.strip()
+    clean_category = normalize_group_category(category)
+    clean_ama = bool(ama_host_enabled) and clean_category == "interview_ama"
 
     group = GroupChat(
         creator_id=creator.id,
         name=clean_name,
         description=clean_desc,
+        category=clean_category,
+        ama_host_enabled=clean_ama,
         max_participants=max_participants,
         allowed_gender=allowed_gender.strip().lower() if allowed_gender else None,
         allowed_orientation=allowed_orientation.strip().lower() if allowed_orientation else None,
@@ -3296,6 +3313,7 @@ async def create_group_chat_with_creator(
         nickname=clean_nick,
         nickname_lower=clean_nick.lower(),
         is_active=True,
+        is_muted=False,
         joined_at=now,
         left_at=None,
     )
@@ -3351,8 +3369,15 @@ async def join_group_chat_atomic(
     if past_member is not None:
         # Sticky nickname restoration!
         past_member.is_active = True
+        past_member.is_muted = False
         past_member.left_at = None
         group.last_activity_at = now
+        await session.execute(
+            delete(GroupSpotWaitlist).where(
+                GroupSpotWaitlist.group_id == group_id,
+                GroupSpotWaitlist.user_id == user.id,
+            )
+        )
         await session.commit()
         await session.refresh(past_member)
         await session.refresh(group)
@@ -3371,11 +3396,18 @@ async def join_group_chat_atomic(
         nickname=clean_nick,
         nickname_lower=clean_nick.lower(),
         is_active=True,
+        is_muted=False,
         joined_at=now,
         left_at=None,
     )
     session.add(member)
     group.last_activity_at = now
+    await session.execute(
+        delete(GroupSpotWaitlist).where(
+            GroupSpotWaitlist.group_id == group_id,
+            GroupSpotWaitlist.user_id == user.id,
+        )
+    )
     await session.commit()
     await session.refresh(member)
     await session.refresh(group)
@@ -3417,6 +3449,7 @@ async def leave_group_chat(
 
     now = datetime.now(timezone.utc)
     member.is_active = False
+    member.is_muted = False
     member.left_at = now
     await session.flush()
 
@@ -3667,6 +3700,250 @@ async def close_group_chat_by_id(
     )
     await session.commit()
     return member_user_ids
+
+
+async def set_group_member_muted(
+    session: AsyncSession,
+    group_id: int,
+    user_id: int,
+    is_muted: bool,
+) -> Optional[GroupChatMember]:
+    """Toggle mute/pause notifications for an active group member."""
+    member = await get_group_member_record(session, group_id, user_id)
+    if not member or not member.is_active:
+        return None
+    member.is_muted = bool(is_muted)
+    await session.commit()
+    await session.refresh(member)
+    return member
+
+
+async def update_group_topic(
+    session: AsyncSession,
+    group_id: int,
+    topic_text: Optional[str],
+) -> Optional[GroupChat]:
+    """Update or clear the pinned room topic/prompt for an active group chat."""
+    group = await get_group_chat_by_id(session, group_id)
+    if not group or not group.is_active:
+        return None
+    clean = topic_text.strip()[:200] if topic_text and topic_text.strip() else None
+    group.current_topic = clean
+    group.last_activity_at = datetime.now(timezone.utc)
+    await session.commit()
+    await session.refresh(group)
+    return group
+
+
+async def is_user_in_group_waitlist(
+    session: AsyncSession,
+    group_id: int,
+    user_id: int,
+) -> bool:
+    """Return True if user_id is waiting for a spot to open in group_id."""
+    stmt = select(func.count(GroupSpotWaitlist.id)).where(
+        GroupSpotWaitlist.group_id == group_id,
+        GroupSpotWaitlist.user_id == user_id,
+    )
+    res = await session.execute(stmt)
+    return bool((res.scalar() or 0) > 0)
+
+
+async def toggle_group_spot_waitlist(
+    session: AsyncSession,
+    group_id: int,
+    user_id: int,
+) -> bool:
+    """Toggle a user's waitlist entry for a full group. Returns True if now waitlisted, False if removed."""
+    existing_stmt = select(GroupSpotWaitlist).where(
+        GroupSpotWaitlist.group_id == group_id,
+        GroupSpotWaitlist.user_id == user_id,
+    )
+    existing = (await session.execute(existing_stmt)).scalar_one_or_none()
+    if existing is not None:
+        await session.delete(existing)
+        await session.commit()
+        return False
+    entry = GroupSpotWaitlist(group_id=group_id, user_id=user_id)
+    session.add(entry)
+    await session.commit()
+    return True
+
+
+async def pop_eligible_group_waitlist_users(
+    session: AsyncSession,
+    group_id: int,
+    limit: int = 10,
+) -> List[int]:
+    """Fetch and clear waitlisted users who are still eligible and not currently busy for an open group spot."""
+    group = await get_group_chat_by_id(session, group_id)
+    if not group or not group.is_active:
+        return []
+    current_count = await count_active_group_members(session, group_id)
+    if current_count >= group.max_participants:
+        return []
+
+    stmt = (
+        select(GroupSpotWaitlist)
+        .where(GroupSpotWaitlist.group_id == group_id)
+        .order_by(GroupSpotWaitlist.created_at.asc(), GroupSpotWaitlist.id.asc())
+        .limit(limit * 3)
+    )
+    entries = list((await session.execute(stmt)).scalars().all())
+    if not entries:
+        return []
+
+    notify_uids: List[int] = []
+    consumed_ids: List[int] = []
+
+    for entry in entries:
+        uid = entry.user_id
+        user = await get_user(session, user_id=uid)
+        if not user or getattr(user, "is_banned", False) or getattr(user, "bot_blocked", False):
+            consumed_ids.append(entry.id)
+            continue
+        if await is_user_banned_from_group(session, group_id, uid):
+            consumed_ids.append(entry.id)
+            continue
+        eligible, _ = is_user_eligible_for_group(user, group)
+        if not eligible:
+            consumed_ids.append(entry.id)
+            continue
+        # Skip users already in this group (cleanup) or currently in another active chat/group
+        active_grp = await get_user_active_group_member(session, uid)
+        if active_grp is not None:
+            if active_grp[1].id == group_id:
+                consumed_ids.append(entry.id)
+            continue
+        if user.current_partner_id is not None or user.is_searching:
+            continue
+
+        notify_uids.append(uid)
+        consumed_ids.append(entry.id)
+        if len(notify_uids) >= limit:
+            break
+
+    if consumed_ids:
+        await session.execute(
+            delete(GroupSpotWaitlist).where(GroupSpotWaitlist.id.in_(consumed_ids))
+        )
+        await session.commit()
+
+    return notify_uids
+
+
+async def create_group_poll(
+    session: AsyncSession,
+    group_id: int,
+    creator_user_id: int,
+    creator_nickname: str,
+    question: str,
+    options: List[str],
+) -> GroupChatPoll:
+    """Create an anonymous in-group poll with 2-4 options."""
+    now = datetime.now(timezone.utc)
+    clean_q = question.strip()[:200]
+    clean_opts = [opt.strip()[:60] for opt in options if opt and opt.strip()][:4]
+    poll = GroupChatPoll(
+        group_id=group_id,
+        creator_user_id=creator_user_id,
+        creator_nickname=creator_nickname.strip()[:24],
+        question=clean_q,
+        options_json=json.dumps(clean_opts, ensure_ascii=False),
+        is_active=True,
+        created_at=now,
+    )
+    session.add(poll)
+    await session.execute(
+        update(GroupChat)
+        .where(GroupChat.id == group_id)
+        .values(last_activity_at=now)
+    )
+    await session.commit()
+    await session.refresh(poll)
+    return poll
+
+
+async def get_group_poll_with_results(
+    session: AsyncSession,
+    poll_id: int,
+) -> Tuple[Optional[GroupChatPoll], List[str], List[int], int]:
+    """Return (poll, options, counts_per_option, total_votes)."""
+    res = await session.execute(select(GroupChatPoll).where(GroupChatPoll.id == poll_id))
+    poll = res.scalar_one_or_none()
+    if not poll:
+        return None, [], [], 0
+
+    try:
+        options = json.loads(poll.options_json)
+        if not isinstance(options, list):
+            options = []
+    except Exception:
+        options = []
+
+    counts = [0] * len(options)
+    vote_stmt = (
+        select(GroupChatPollVote.option_index, func.count(GroupChatPollVote.id))
+        .where(GroupChatPollVote.poll_id == poll_id)
+        .group_by(GroupChatPollVote.option_index)
+    )
+    vote_rows = (await session.execute(vote_stmt)).all()
+    total = 0
+    for idx, cnt in vote_rows:
+        if 0 <= int(idx) < len(counts):
+            counts[int(idx)] = int(cnt or 0)
+            total += int(cnt or 0)
+
+    return poll, options, counts, total
+
+
+async def vote_group_poll(
+    session: AsyncSession,
+    poll_id: int,
+    user_id: int,
+    option_index: int,
+) -> Tuple[Optional[GroupChatPoll], List[str], List[int], int, str]:
+    """Cast or change a user's anonymous vote on an active group poll.
+
+    Returns:
+        (poll, options, counts, total_votes, status_msg)
+    """
+    poll, options, _, _ = await get_group_poll_with_results(session, poll_id)
+    if not poll or not poll.is_active:
+        return None, [], [], 0, "This poll is no longer active."
+
+    # Verify the group is active and the voter is an active member of this group
+    active_mem = await get_user_active_group_member(session, user_id)
+    if not active_mem or active_mem[1].id != poll.group_id:
+        return None, [], [], 0, "Only active members of this group can vote in this poll."
+
+    if option_index < 0 or option_index >= len(options):
+        return None, [], [], 0, "Invalid poll option."
+
+    existing_stmt = select(GroupChatPollVote).where(
+        GroupChatPollVote.poll_id == poll_id,
+        GroupChatPollVote.user_id == user_id,
+    )
+    existing = (await session.execute(existing_stmt)).scalar_one_or_none()
+    if existing is not None:
+        if existing.option_index == option_index:
+            poll, options, counts, total = await get_group_poll_with_results(session, poll_id)
+            return poll, options, counts, total, "already_voted_same"
+        existing.option_index = option_index
+        status = "changed"
+    else:
+        session.add(
+            GroupChatPollVote(
+                poll_id=poll_id,
+                user_id=user_id,
+                option_index=option_index,
+            )
+        )
+        status = "voted"
+
+    await session.commit()
+    poll, options, counts, total = await get_group_poll_with_results(session, poll_id)
+    return poll, options, counts, total, status
 
 
 

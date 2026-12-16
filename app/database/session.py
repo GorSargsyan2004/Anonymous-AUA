@@ -543,6 +543,32 @@ async def init_db() -> None:
                 "DELETE FROM syllabus_caches WHERE has_grading_breakdown IS FALSE;"
             )
         )
+        # Anonymous Group Chats v2 columns (categories, topics, AMA host tag, member mute)
+        await conn.execute(
+            text(
+                "ALTER TABLE group_chats ADD COLUMN IF NOT EXISTS category VARCHAR(32) NOT NULL DEFAULT 'discussion';"
+            )
+        )
+        await conn.execute(
+            text(
+                "CREATE INDEX IF NOT EXISTS ix_group_chats_category ON group_chats (category);"
+            )
+        )
+        await conn.execute(
+            text(
+                "ALTER TABLE group_chats ADD COLUMN IF NOT EXISTS current_topic VARCHAR(200);"
+            )
+        )
+        await conn.execute(
+            text(
+                "ALTER TABLE group_chats ADD COLUMN IF NOT EXISTS ama_host_enabled BOOLEAN NOT NULL DEFAULT false;"
+            )
+        )
+        await conn.execute(
+            text(
+                "ALTER TABLE group_chat_members ADD COLUMN IF NOT EXISTS is_muted BOOLEAN NOT NULL DEFAULT false;"
+            )
+        )
 
 
 

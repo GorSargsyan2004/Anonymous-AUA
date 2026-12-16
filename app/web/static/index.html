@@ -25,7 +25,7 @@
   <link rel="icon" type="image/png" sizes="32x32" href="/static/favicon-32x32.png?v=20261113_1" />
   <link rel="icon" type="image/png" sizes="192x192" href="/static/favicon-192x192.png?v=20261113_1" />
   <link rel="shortcut icon" href="/favicon.ico?v=20261113_1" />
-  <link rel="stylesheet" href="/static/styles.css?v=20261127_15" />
+  <link rel="stylesheet" href="/static/styles.css?v=20261216_1" />
 </head>
 
 <body>
@@ -1061,12 +1061,14 @@
             <button type="button" class="btn-glass anon-groups-refresh-btn" onclick="loadAnonymousGroupChats(true)">
               Refresh
             </button>
-            <a id="anonGroupsCreateBotBtn" href="https://t.me/aua_anonymous_bot?start=groups" target="_blank"
+            <a id="anonGroupsCreateBotBtn" href="https://t.me/aua_anonymous_bot?start=groups_create" target="_blank"
               rel="noopener noreferrer" class="btn-illuminated anon-groups-create-btn">
               + Create in Bot &nearr;
             </a>
           </div>
         </div>
+
+        <div id="anonGroupsCategoryBar" class="anon-groups-category-bar" role="tablist" aria-label="Group categories"></div>
 
         <div id="anonGroupsGrid" class="anon-groups-grid"></div>
       </div>
@@ -1989,8 +1991,7 @@
     </div>
   </div>
 
-  <script src="/static/app.js?v=20261127_10"></script>
-  <script src="/static/app.js?v=20261127_14"></script>
+  <script src="/static/app.js?v=20261216_1"></script>
 </body>
 
 </html>

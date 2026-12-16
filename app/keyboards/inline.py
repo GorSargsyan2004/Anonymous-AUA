@@ -614,48 +614,92 @@ def get_verification_reminder_keyboard() -> InlineKeyboardMarkup:
 # Telegram Anonymous Group Chats Keyboards
 # ==============================================================================
 
+from app.database.models import GROUP_CHAT_CATEGORIES, get_group_category_meta
+
+
 def get_group_browser_keyboard(
     groups_with_counts: Sequence[tuple],
     page: int = 1,
     total_pages: int = 1,
+    selected_category: Optional[str] = None,
 ) -> InlineKeyboardMarkup:
     """Return paginated group chat list keyboard (max 5 groups/page).
 
-    - Each group button displays ONLY the group name and participant count vs max:
-      Example: 'Late Night CS Talk (4/10)'
+    - Each group button displays the category emoji, group name, and participant count vs max:
+      Example: '💬 Late Night CS Talk (4/10)'
     - Pagination row directly beneath list: [<] [page/total_pages] [>]
-    - Action row below pagination: [+ Create Group] and [🔄 Refresh]
-    - If no eligible active groups exist, show clean empty state with [+ Create Group] (and [🔄 Refresh]).
+    - Action row below pagination: [+ Create Group], [🏷 Category], and [🔄 Refresh]
+    - If no eligible active groups exist, show clean empty state with [+ Create Group], [🏷 Category], and [🔄 Refresh].
     """
     builder = InlineKeyboardBuilder()
     adjust_pattern: List[int] = []
 
     safe_total_pages = max(1, total_pages)
     safe_page = max(1, min(page, safe_total_pages))
+    cat_suffix = f":{selected_category}" if selected_category else ""
 
     for group, active_count in groups_with_counts[:5]:
-        btn_label = f"{group.name} ({active_count}/{group.max_participants})"
+        cat_meta = get_group_category_meta(getattr(group, "category", None))
+        btn_label = f"{cat_meta['emoji']} {group.name} ({active_count}/{group.max_participants})"
         builder.button(
             text=btn_label,
-            callback_data=f"grp_view:{group.id}:{safe_page}",
+            callback_data=f"grp_view:{group.id}:{safe_page}{cat_suffix}",
         )
         adjust_pattern.append(1)
 
+    if selected_category:
+        sel_meta = get_group_category_meta(selected_category)
+        cat_btn_label = f"🏷 {sel_meta['short_label']}"
+    else:
+        cat_btn_label = "🏷 Category"
+
     if len(groups_with_counts) > 0:
-        prev_cb = f"grp_page:{safe_page - 1}" if safe_page > 1 else "grp_noop"
-        next_cb = f"grp_page:{safe_page + 1}" if safe_page < safe_total_pages else "grp_noop"
+        prev_cb = f"grp_page:{safe_page - 1}{cat_suffix}" if safe_page > 1 else "grp_noop"
+        next_cb = f"grp_page:{safe_page + 1}{cat_suffix}" if safe_page < safe_total_pages else "grp_noop"
         builder.button(text="<", callback_data=prev_cb)
         builder.button(text=f"{safe_page}/{safe_total_pages}", callback_data="grp_noop")
         builder.button(text=">", callback_data=next_cb)
         adjust_pattern.append(3)
 
-        builder.button(text="+ Create Group", callback_data="grp_create_start")
-        builder.button(text="🔄 Refresh", callback_data=f"grp_refresh:{safe_page}")
-        adjust_pattern.append(2)
+        builder.button(text="+ Create", callback_data="grp_create_start")
+        builder.button(text=cat_btn_label, callback_data="grp_cat_menu")
+        builder.button(text="🔄 Refresh", callback_data=f"grp_refresh:{safe_page}{cat_suffix}")
+        adjust_pattern.append(3)
     else:
         builder.button(text="+ Create Group", callback_data="grp_create_start")
-        builder.button(text="🔄 Refresh", callback_data="grp_refresh:1")
-        adjust_pattern.append(2)
+        builder.button(text=cat_btn_label, callback_data="grp_cat_menu")
+        builder.button(text="🔄 Refresh", callback_data=f"grp_refresh:1{cat_suffix}")
+        adjust_pattern.append(3)
+
+    builder.adjust(*adjust_pattern)
+    return builder.as_markup()
+
+
+def get_group_category_picker_keyboard(
+    callback_prefix: str = "grp_cat",
+    include_all: bool = False,
+    cancel_callback: str = "grp_create_cancel",
+    cancel_label: str = "Cancel",
+) -> InlineKeyboardMarkup:
+    """Return 2-column category picker keyboard for group creation or /groups filtering."""
+    builder = InlineKeyboardBuilder()
+    adjust_pattern: List[int] = []
+
+    if include_all:
+        builder.button(text="🌐 All Categories", callback_data=f"{callback_prefix}:all")
+        adjust_pattern.append(1)
+
+    for idx in range(0, len(GROUP_CHAT_CATEGORIES), 2):
+        row_items = GROUP_CHAT_CATEGORIES[idx : idx + 2]
+        for item in row_items:
+            builder.button(
+                text=f"{item['emoji']} {item['label']}",
+                callback_data=f"{callback_prefix}:{item['key']}",
+            )
+        adjust_pattern.append(len(row_items))
+
+    builder.button(text=cancel_label, callback_data=cancel_callback)
+    adjust_pattern.append(1)
 
     builder.adjust(*adjust_pattern)
     return builder.as_markup()
@@ -666,16 +710,22 @@ def get_group_details_keyboard(
     current_count: int,
     max_participants: int,
     back_page: int = 1,
+    selected_category: Optional[str] = None,
+    is_waitlisted: bool = False,
 ) -> InlineKeyboardMarkup:
-    """Return keyboard for group details view with [Join Group] (or [Group Full]) and [« Back]."""
+    """Return keyboard for group details view with [Join Group] (or [Group Full] + [Notify]) and [« Back]."""
     builder = InlineKeyboardBuilder()
+    cat_suffix = f":{selected_category}" if selected_category else ""
     if current_count >= max_participants:
         builder.button(text="Group Full", callback_data="grp_full_noop")
+        notify_text = "✅ Waitlisted (Tap to cancel)" if is_waitlisted else "🔔 Notify if spot opens"
+        builder.button(text=notify_text, callback_data=f"grp_notify:{group_id}:{back_page}{cat_suffix}")
+        builder.button(text="« Back", callback_data=f"grp_page:{back_page}{cat_suffix}")
+        builder.adjust(2, 1)
     else:
-        builder.button(text="Join Group", callback_data=f"grp_join:{group_id}:{back_page}")
-
-    builder.button(text="« Back", callback_data=f"grp_page:{back_page}")
-    builder.adjust(1, 1)
+        builder.button(text="Join Group", callback_data=f"grp_join:{group_id}:{back_page}{cat_suffix}")
+        builder.button(text="« Back", callback_data=f"grp_page:{back_page}{cat_suffix}")
+        builder.adjust(1, 1)
     return builder.as_markup()
 
 
@@ -713,10 +763,13 @@ def get_group_limitations_keyboard(
     allowed_gender: Optional[str] = None,
     allowed_orientation: Optional[str] = None,
     verified_only: bool = False,
+    category: str = "discussion",
+    ama_host_enabled: bool = False,
 ) -> InlineKeyboardMarkup:
     """Return toggleable limitations keyboard enforcing the Anti-Lurker Rule in UI options.
 
     Creators can ONLY enable restrictions that their own profile currently satisfies.
+    When category == 'interview_ama', also offers an optional visual [AMA Host] badge toggle.
     """
     builder = InlineKeyboardBuilder()
     adjust_pattern: List[int] = []
@@ -758,10 +811,78 @@ def get_group_limitations_keyboard(
         )
         adjust_pattern.append(1)
 
+    if category == "interview_ama":
+        ama_label = (
+            "✅ 🎙️ Show [AMA Host] Tag on My Messages"
+            if ama_host_enabled
+            else "⬜ 🎙️ Show [AMA Host] Tag: Off"
+        )
+        builder.button(text=ama_label, callback_data="grp_lim_ama:toggle")
+        adjust_pattern.append(1)
+
     builder.button(text="Continue →", callback_data="grp_lims_continue")
     builder.button(text="Cancel", callback_data="grp_create_cancel")
     adjust_pattern.append(2)
 
+    builder.adjust(*adjust_pattern)
+    return builder.as_markup()
+
+
+def get_group_welcome_keyboard(
+    group_id: int,
+    has_recent_messages: bool = False,
+) -> InlineKeyboardMarkup:
+    """Return quick action buttons attached to the group welcome message."""
+    builder = InlineKeyboardBuilder()
+    adjust_pattern: List[int] = []
+    if has_recent_messages:
+        builder.button(text="📜 Catch Up (Last 5)", callback_data=f"grp_catchup:{group_id}")
+        adjust_pattern.append(1)
+    builder.button(text="🔗 Share Link", callback_data=f"grp_share:{group_id}")
+    builder.button(text="🎲 Icebreaker", callback_data=f"grp_icebreaker:{group_id}")
+    adjust_pattern.append(2)
+    builder.adjust(*adjust_pattern)
+    return builder.as_markup()
+
+
+def get_group_members_keyboard(group_id: int) -> InlineKeyboardMarkup:
+    """Return quick room controls under /members."""
+    builder = InlineKeyboardBuilder()
+    builder.button(text="🔗 Share Group Link", callback_data=f"grp_share:{group_id}")
+    builder.button(text="📌 Set Topic", callback_data=f"grp_topic_prompt:{group_id}")
+    builder.button(text="🎲 Icebreaker", callback_data=f"grp_icebreaker:{group_id}")
+    builder.adjust(1, 2)
+    return builder.as_markup()
+
+
+def get_group_switch_join_keyboard(target_group_id: int) -> InlineKeyboardMarkup:
+    """Return 1-tap 'Leave Current & Join This Group' keyboard when user has an active session conflict."""
+    builder = InlineKeyboardBuilder()
+    builder.button(
+        text="🔄 Leave Current & Join This Group",
+        callback_data=f"grp_switch_join:{target_group_id}",
+    )
+    builder.button(text="Cancel", callback_data="grp_join_cancel")
+    builder.adjust(1, 1)
+    return builder.as_markup()
+
+
+def get_group_poll_keyboard(
+    poll_id: int,
+    options: Sequence[str],
+    counts: Sequence[int],
+) -> InlineKeyboardMarkup:
+    """Return inline voting buttons for an anonymous in-group poll."""
+    builder = InlineKeyboardBuilder()
+    adjust_pattern: List[int] = []
+    for idx, opt in enumerate(options):
+        cnt = counts[idx] if idx < len(counts) else 0
+        short_opt = opt if len(opt) <= 32 else (opt[:29] + "...")
+        builder.button(
+            text=f"{idx + 1}. {short_opt} ({cnt})",
+            callback_data=f"grp_poll_vote:{poll_id}:{idx}",
+        )
+        adjust_pattern.append(1)
     builder.adjust(*adjust_pattern)
     return builder.as_markup()
 

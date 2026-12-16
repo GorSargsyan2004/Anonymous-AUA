@@ -32,7 +32,10 @@ from app.database.crud import (
 )
 from app.database.models import GroupChatMessage
 from app.services.ban_manager import add_banned_user
-from app.services.group_chat_service import broadcast_group_system_message
+from app.services.group_chat_service import (
+    broadcast_group_system_message,
+    notify_group_waitlist_if_open,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -460,6 +463,7 @@ class GroupAIModerator:
                         html_text=f"🛡️ <b>{safe_nick}</b> was removed by AI Moderator.",
                         exclude_user_id=target_uid,
                     )
+                    await notify_group_waitlist_if_open(bot, session, group_id)
 
                 elif act.severity in ("temp_ban", "perm_ban"):
                     await ban_and_kick_user_from_group(
@@ -497,6 +501,7 @@ class GroupAIModerator:
                         html_text=f"🛡️ <b>{safe_nick}</b> was removed by AI Moderator.",
                         exclude_user_id=target_uid,
                     )
+                    await notify_group_waitlist_if_open(bot, session, group_id)
 
             # Persist judgment in GroupModerationLog
             await create_group_moderation_log(

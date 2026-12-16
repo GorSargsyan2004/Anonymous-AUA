@@ -70,6 +70,9 @@ const state = {
   syncCodeInfo: null,
   anonGroupsList: [],
   anonGroupsSearch: "",
+  anonGroupsCategory: "all",
+  anonGroupsCategories: [],
+  anonGroupsCategoryCounts: {},
   anonGroupsOpenOnly: false,
   anonGroupsBotUsername: "aua_anonymous_bot",
   anonGroupsAutoRefreshTimer: null,
@@ -3053,6 +3056,64 @@ function handleAnonGroupsOpenOnlyChange(checked) {
   loadAnonymousGroupChats(false);
 }
 
+function selectAnonGroupsCategory(catKey) {
+  state.anonGroupsCategory = catKey || "all";
+  renderAnonGroupsCategoryBar();
+  loadAnonymousGroupChats(false);
+}
+
+function _formatAnonGroupActivity(secondsSince) {
+  if (secondsSince === null || secondsSince === undefined || Number.isNaN(Number(secondsSince))) {
+    return "";
+  }
+  const sec = Math.max(0, Math.floor(Number(secondsSince)));
+  if (sec < 60) return "Active just now";
+  const mins = Math.floor(sec / 60);
+  if (mins < 60) return `Last msg ${mins}m ago`;
+  const hrs = Math.floor(mins / 60);
+  return `Last msg ${hrs}h ago`;
+}
+
+function renderAnonGroupsCategoryBar() {
+  const bar = document.getElementById("anonGroupsCategoryBar");
+  if (!bar) return;
+
+  const categories =
+    Array.isArray(state.anonGroupsCategories) && state.anonGroupsCategories.length > 0
+      ? state.anonGroupsCategories
+      : [
+          { key: "discussion", label: "Discussion", emoji: "💬", short_label: "Discussion" },
+          { key: "debate", label: "Debate", emoji: "⚖️", short_label: "Debate" },
+          { key: "killing_time", label: "Killing Time", emoji: "⏳", short_label: "Killing Time" },
+          { key: "interview_ama", label: "Interview / AMA", emoji: "🎙️", short_label: "AMA" },
+          { key: "confessions_vent", label: "Confessions & Vent", emoji: "🤫", short_label: "Confessions" },
+          { key: "study_academics", label: "Study & Academics", emoji: "📚", short_label: "Study" },
+          { key: "games_trivia", label: "Games & Trivia", emoji: "🎮", short_label: "Games" },
+          { key: "interests_fandoms", label: "Interests & Fandoms", emoji: "🎵", short_label: "Interests" },
+        ];
+  const counts = state.anonGroupsCategoryCounts || {};
+  const totalCount = Object.values(counts).reduce((acc, v) => acc + Number(v || 0), 0);
+  const activeKey = state.anonGroupsCategory || "all";
+
+  const pills = [
+    `<button type="button" class="anon-groups-cat-pill${activeKey === "all" ? " active" : ""}" onclick="selectAnonGroupsCategory('all')">All${totalCount > 0 ? ` <span class="cat-pill-count">${totalCount}</span>` : ""}</button>`,
+  ];
+
+  categories.forEach((cat) => {
+    const cnt = Number(counts[cat.key] || 0);
+    const isActive = activeKey === cat.key;
+    pills.push(
+      `<button type="button" class="anon-groups-cat-pill cat-pill-${escapeHtml(cat.key)}${isActive ? " active" : ""}" onclick="selectAnonGroupsCategory('${escapeHtml(cat.key)}')">` +
+        `<span class="cat-pill-emoji" aria-hidden="true">${escapeHtml(cat.emoji || "")}</span> ` +
+        `<span>${escapeHtml(cat.label)}</span>` +
+        `${cnt > 0 ? ` <span class="cat-pill-count">${cnt}</span>` : ""}` +
+      `</button>`
+    );
+  });
+
+  bar.innerHTML = pills.join("");
+}
+
 function startAnonGroupsAutoRefresh() {
   stopAnonGroupsAutoRefresh();
   state.anonGroupsAutoRefreshTimer = setInterval(() => {
@@ -3095,6 +3156,9 @@ async function loadAnonymousGroupChats(isManualRefresh = false, silentBadgeOnly 
   if (!silentBadgeOnly && state.anonGroupsSearch) {
     params.set("q", state.anonGroupsSearch);
   }
+  if (!silentBadgeOnly && state.anonGroupsCategory && state.anonGroupsCategory !== "all") {
+    params.set("category", state.anonGroupsCategory);
+  }
   if (!silentBadgeOnly && state.anonGroupsOpenOnly) {
     params.set("open_only", "true");
   }
@@ -3104,26 +3168,41 @@ async function loadAnonymousGroupChats(isManualRefresh = false, silentBadgeOnly 
     const data = await apiFetch(`/api/anonymous/groups${qs}`);
     const groups = Array.isArray(data.groups) ? data.groups : [];
     const botUsername = data.bot_username || "aua_anonymous_bot";
+    const createUrl = data.create_url || `https://t.me/${encodeURIComponent(botUsername)}?start=groups_create`;
     state.anonGroupsBotUsername = botUsername;
+
+    if (Array.isArray(data.categories) && data.categories.length > 0) {
+      state.anonGroupsCategories = data.categories;
+    }
+    if (data.category_counts && typeof data.category_counts === "object") {
+      state.anonGroupsCategoryCounts = data.category_counts;
+    }
 
     const createBtn = document.getElementById("anonGroupsCreateBotBtn");
     if (createBtn) {
-      createBtn.href = `https://t.me/${encodeURIComponent(botUsername)}?start=groups`;
+      createBtn.href = createUrl;
     }
 
-    if (!state.anonGroupsSearch && !state.anonGroupsOpenOnly) {
-      updateAnonGroupsCountBadge(groups.length);
-    }
+    const totalActive =
+      typeof data.total_active_groups === "number"
+        ? data.total_active_groups
+        : groups.length;
+    updateAnonGroupsCountBadge(totalActive);
 
     if (silentBadgeOnly && state.anonSubtab !== "groups") {
       return;
     }
 
+    renderAnonGroupsCategoryBar();
     state.anonGroupsList = groups;
     if (!grid) return;
 
     if (groups.length === 0) {
-      const hasFilter = Boolean(state.anonGroupsSearch || state.anonGroupsOpenOnly);
+      const hasFilter = Boolean(
+        state.anonGroupsSearch ||
+          state.anonGroupsOpenOnly ||
+          (state.anonGroupsCategory && state.anonGroupsCategory !== "all")
+      );
       grid.innerHTML = `
         <div class="glass-card anon-groups-empty-card">
           <h3 style="font-size:18px; font-weight:700; color:var(--text-white);">
@@ -3132,12 +3211,17 @@ async function loadAnonymousGroupChats(isManualRefresh = false, silentBadgeOnly 
           <p style="color:var(--text-secondary); font-size:13.5px; margin-top:6px; max-width:520px; margin-left:auto; margin-right:auto;">
             ${
               hasFilter
-                ? "Try clearing your search filter or unchecking 'Hide full groups'."
-                : "Start a multi-party anonymous group chat with custom capacity, sticky nicknames, and AI moderation directly inside the Telegram bot."
+                ? "Try switching category, clearing your search, or unchecking 'Hide full groups'."
+                : "Start a multi-party anonymous group chat with categories, quick polls, sticky nicknames, and AI moderation directly inside the Telegram bot."
             }
           </p>
-          <div style="margin-top:16px;">
-            <a href="https://t.me/${escapeHtml(botUsername)}?start=groups" target="_blank" rel="noopener noreferrer" class="btn-illuminated">
+          <div style="margin-top:16px; display:flex; align-items:center; justify-content:center; gap:10px; flex-wrap:wrap;">
+            ${
+              hasFilter
+                ? `<button type="button" class="btn-glass" onclick="selectAnonGroupsCategory('all'); clearAnonGroupsSearch();">Show All Categories</button>`
+                : ""
+            }
+            <a href="${escapeHtml(createUrl)}" target="_blank" rel="noopener noreferrer" class="btn-illuminated">
               + Create Group in @${escapeHtml(botUsername)} &nearr;
             </a>
           </div>
@@ -3154,7 +3238,16 @@ async function loadAnonymousGroupChats(isManualRefresh = false, silentBadgeOnly 
         const isFull = Boolean(g.is_full || cur >= max);
         const pct = Math.min(100, Math.round((cur / max) * 100));
 
+        const catKey = String(g.category || "discussion").toLowerCase();
+        const catLabel = g.category_label || "Discussion";
+        const catEmoji = g.category_emoji || "💬";
+        const isLive = Boolean(g.is_live);
+        const activityText = _formatAnonGroupActivity(g.seconds_since_activity);
+
         const badges = [];
+        if (g.ama_host_enabled) {
+          badges.push(`<span class="anon-group-req-pill req-ama">🎙️ AMA Host</span>`);
+        }
         if (g.verified_only) {
           badges.push(`<span class="anon-group-req-pill req-verified">Verified Only</span>`);
         }
@@ -3172,9 +3265,22 @@ async function loadAnonymousGroupChats(isManualRefresh = false, silentBadgeOnly 
           badges.push(`<span class="anon-group-req-pill req-open">Open to All</span>`);
         }
 
+        const topicHtml =
+          g.current_topic && String(g.current_topic).trim()
+            ? `<div class="anon-group-topic-pill"><strong>Topic:</strong> ${escapeHtml(String(g.current_topic).trim())}</div>`
+            : "";
+
         const descHtml =
           g.description && String(g.description).trim()
             ? `<p class="anon-group-card-desc">${escapeHtml(String(g.description).trim())}</p>`
+            : "";
+
+        const activityMetaHtml =
+          isLive || activityText
+            ? `<div class="anon-group-activity-row">
+                 ${isLive ? `<span class="anon-group-live-pill"><span class="anon-live-dot" aria-hidden="true"></span>Live</span>` : ""}
+                 ${activityText ? `<span class="anon-group-activity-time">${escapeHtml(activityText)}</span>` : ""}
+               </div>`
             : "";
 
         const capacityPillClass = isFull ? "anon-group-cap-pill is-full" : "anon-group-cap-pill";
@@ -3182,12 +3288,19 @@ async function loadAnonymousGroupChats(isManualRefresh = false, silentBadgeOnly 
 
         const joinUrl = g.join_url || `https://t.me/${botUsername}?start=group_${g.id}`;
         const ctaHtml = isFull
-          ? `<span class="btn-glass anon-group-join-btn is-full" aria-disabled="true">Group Full</span>`
+          ? `<a href="${escapeHtml(joinUrl)}" target="_blank" rel="noopener noreferrer" class="btn-glass anon-group-join-btn is-full-notify">Group Full &bull; Notify if Spot Opens &nearr;</a>`
           : `<a href="${escapeHtml(joinUrl)}" target="_blank" rel="noopener noreferrer" class="btn-illuminated anon-group-join-btn">Join Group &nearr;</a>`;
 
         return `
           <div class="glass-card anon-group-card${isFull ? " is-full" : ""}" data-anon-group-id="${Number(g.id)}">
             <div>
+              <div class="anon-group-card-meta-top">
+                <span class="anon-group-cat-badge cat-badge-${escapeHtml(catKey)}">
+                  <span aria-hidden="true">${escapeHtml(catEmoji)}</span> ${escapeHtml(catLabel)}
+                </span>
+                ${activityMetaHtml}
+              </div>
+
               <div class="anon-group-card-head">
                 <h3 class="anon-group-card-title">${escapeHtml(g.name)}</h3>
                 <span class="${capacityPillClass}">${capacityLabel}</span>
@@ -3197,6 +3310,7 @@ async function loadAnonymousGroupChats(isManualRefresh = false, silentBadgeOnly 
                 <div class="anon-group-progress-fill${isFull ? " is-full" : ""}" style="width:${pct}%;"></div>
               </div>
 
+              ${topicHtml}
               ${descHtml}
 
               <div class="anon-group-req-row">

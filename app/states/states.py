@@ -55,6 +55,7 @@ class WebBridgeState(StatesGroup):
 class GroupChatCreateState(StatesGroup):
     """Multi-step FSM state machine for creating an anonymous group chat."""
     waiting_for_name = State()
+    waiting_for_category = State()
     waiting_for_description = State()
     waiting_for_max_participants = State()
     configuring_limitations = State()
@@ -70,6 +71,11 @@ class GroupChatReportState(StatesGroup):
     """FSM states for reporting a participant inside an anonymous group chat."""
     selecting_target = State()
     waiting_for_reason = State()
+
+
+class GroupChatTopicState(StatesGroup):
+    """FSM state for setting a room topic/prompt inside an active group chat."""
+    waiting_for_topic = State()
 
 
 

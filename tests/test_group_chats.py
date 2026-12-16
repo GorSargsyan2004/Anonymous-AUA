@@ -1070,6 +1070,335 @@ class TestGroupChatsAndModeration(unittest.IsolatedAsyncioTestCase):
         await handle_start(message=msg_u2, command=cmd_open, state=state_u2, bot=bot)
         self.assertIn("not able to join this group chat", msg_u2.answer.call_args[0][0])
 
+    async def test_v2_categories_web_api_live_pulse_and_create_deeplink(self):
+        """Verify predefined categories, web API category filter & live pulse, bot category filter, and /start groups_create."""
+        import json
+        from app.database.crud import update_group_topic
+        from app.handlers.start import handle_start
+        from app.states.states import GroupChatCreateState
+        from app.web.server import api_list_anonymous_group_chats
+
+        async with get_db_session() as session:
+            u0 = await get_user(session, self.test_user_ids[0])
+            u1 = await get_user(session, self.test_user_ids[1])
+            u2 = await get_user(session, self.test_user_ids[4])
+
+            grp_debate, _, err = await create_group_chat_with_creator(
+                session, u0, "Campus Debate Club", "Hot takes only", 8, None, None, False, "DebaterOne",
+                category="debate",
+            )
+            self.assertEqual(err, "")
+            await update_group_topic(session, grp_debate.id, "Should attendance be optional?")
+
+            grp_ama, _, err = await create_group_chat_with_creator(
+                session, u1, "Senior CS AMA", "Ask me anything about AUA CS", 10, None, None, False, "SeniorHost",
+                category="interview_ama",
+                ama_host_enabled=True,
+            )
+            self.assertEqual(err, "")
+
+            # Bot-side category filtering
+            debate_rows, debate_tot, _ = await list_eligible_active_groups(session, u2, page=1, page_size=10, category="debate")
+            debate_ids = {g.id for g, _ in debate_rows}
+            self.assertIn(grp_debate.id, debate_ids)
+            self.assertNotIn(grp_ama.id, debate_ids)
+            self.assertGreaterEqual(debate_tot, 1)
+
+        # Web API unfiltered
+        mock_req = SimpleNamespace(
+            remote="127.0.0.1",
+            headers={},
+            query={},
+        )
+        resp = await api_list_anonymous_group_chats(mock_req)
+        self.assertEqual(resp.status, 200)
+        payload = json.loads(resp.text)
+        self.assertTrue(payload["ok"])
+        self.assertTrue(payload["create_url"].endswith("?start=groups_create"))
+        self.assertEqual(len(payload["categories"]), 8)
+        self.assertGreaterEqual(payload["category_counts"].get("debate", 0), 1)
+        self.assertGreaterEqual(payload["category_counts"].get("interview_ama", 0), 1)
+
+        by_id = {g["id"]: g for g in payload["groups"]}
+        self.assertEqual(by_id[grp_debate.id]["category"], "debate")
+        self.assertEqual(by_id[grp_debate.id]["category_label"], "Debate")
+        self.assertEqual(by_id[grp_debate.id]["current_topic"], "Should attendance be optional?")
+        self.assertTrue(by_id[grp_debate.id]["is_live"])
+        self.assertIsNotNone(by_id[grp_debate.id]["seconds_since_activity"])
+        self.assertTrue(by_id[grp_ama.id]["ama_host_enabled"])
+        self.assertFalse(by_id[grp_debate.id]["ama_host_enabled"])
+
+        # Web API filtered by category=interview_ama
+        mock_req_ama = SimpleNamespace(
+            remote="127.0.0.1",
+            headers={},
+            query={"category": "interview_ama"},
+        )
+        resp_ama = await api_list_anonymous_group_chats(mock_req_ama)
+        payload_ama = json.loads(resp_ama.text)
+        ama_ids = {g["id"] for g in payload_ama["groups"]}
+        self.assertIn(grp_ama.id, ama_ids)
+        self.assertNotIn(grp_debate.id, ama_ids)
+
+        # Direct /start groups_create deep-link enters Step 1/6 immediately
+        bot = MagicMock()
+        st = MagicMock()
+        st._state = None
+        st._data = {}
+        st.clear = AsyncMock(side_effect=lambda: st._data.clear() or setattr(st, "_state", None))
+        st.set_state = AsyncMock(side_effect=lambda s: setattr(st, "_state", s))
+        st.update_data = AsyncMock(side_effect=lambda **kw: st._data.update(kw))
+        msg_u2 = SimpleNamespace(
+            from_user=SimpleNamespace(id=u2.id, username="u2", first_name="U2"),
+            answer=AsyncMock(),
+        )
+        await handle_start(message=msg_u2, command=SimpleNamespace(args="groups_create"), state=st, bot=bot)
+        self.assertEqual(st._state, GroupChatCreateState.waiting_for_name)
+        self.assertIn("Step 1/6", msg_u2.answer.call_args[0][0])
+
+    async def test_v2_color_dots_ama_host_catchup_and_mute(self):
+        """Verify color dots, [AMA Host] badge, /catchup last-5 retrieval, and /mute + auto-unmute."""
+        from app.database.crud import set_group_member_muted
+        from app.handlers.group_chats import handle_catchup_command, handle_mute_command, handle_unmute_command
+        from app.services.group_chat_service import get_member_color_dot
+
+        async with get_db_session() as session:
+            u0 = await get_user(session, self.test_user_ids[0])
+            u1 = await get_user(session, self.test_user_ids[1])
+            u2 = await get_user(session, self.test_user_ids[2])
+
+            grp, mem0, _ = await create_group_chat_with_creator(
+                session, u0, "Founder AMA", None, 6, None, None, False, "HostOwl",
+                category="interview_ama",
+                ama_host_enabled=True,
+            )
+            _, mem1, _, _ = await join_group_chat_atomic(session, u1, grp.id, "GuestFox")
+            _, mem2, _, _ = await join_group_chat_atomic(session, u2, grp.id, "MutedWolf")
+
+            # Deterministic color dot per (group_id, user_id)
+            host_dot = get_member_color_dot(grp.id, u0.id)
+            self.assertEqual(host_dot, get_member_color_dot(grp.id, u0.id))
+
+            # Mute u2 via /mute (which commits in its own session; refresh mem2 in outer session)
+            mute_msg = SimpleNamespace(from_user=SimpleNamespace(id=u2.id), answer=AsyncMock())
+            await handle_mute_command(mute_msg)
+            self.assertIn("Muted", mute_msg.answer.call_args[0][0])
+            await session.refresh(mem2)
+
+            # Host sends a message -> u1 receives it with color dot + [AMA Host]; muted u2 does NOT receive it!
+            bot = MagicMock()
+            bot.send_message = AsyncMock(return_value=SimpleNamespace(message_id=901))
+            bot.send_chat_action = AsyncMock()
+            group_slow_mode.clear_for_testing()
+
+            host_msg = SimpleNamespace(
+                message_id=101, text="Welcome to my AMA!", caption=None,
+                photo=None, video=None, animation=None, sticker=None,
+                voice=None, video_note=None, audio=None, document=None,
+                media_group_id=None, reply_to_message=None, answer=AsyncMock(),
+            )
+            ok, _ = await relay_group_message(bot, session, grp, mem0, host_msg)
+            self.assertTrue(ok)
+            sent_chat_ids = [c.kwargs["chat_id"] for c in bot.send_message.await_args_list]
+            self.assertIn(u1.id, sent_chat_ids)
+            self.assertNotIn(u2.id, sent_chat_ids)
+            sent_text = bot.send_message.await_args_list[0].kwargs["text"]
+            self.assertIn(host_dot, sent_text)
+            self.assertIn("[AMA Host]", sent_text)
+
+            # Guest u1 sends a message -> does NOT have [AMA Host] tag
+            bot.send_message.reset_mock()
+            group_slow_mode.clear_for_testing()
+            guest_msg = SimpleNamespace(
+                message_id=102, text="What was your favorite class?", caption=None,
+                photo=None, video=None, animation=None, sticker=None,
+                voice=None, video_note=None, audio=None, document=None,
+                media_group_id=None, reply_to_message=None, answer=AsyncMock(),
+            )
+            ok, _ = await relay_group_message(bot, session, grp, mem1, guest_msg)
+            self.assertTrue(ok)
+            guest_sent_text = bot.send_message.await_args_list[0].kwargs["text"]
+            self.assertNotIn("[AMA Host]", guest_sent_text)
+
+            # Muted u2 sends a message -> auto-unmutes u2!
+            await session.refresh(mem2)
+            self.assertTrue(mem2.is_muted)
+            group_slow_mode.clear_for_testing()
+            u2_msg = SimpleNamespace(
+                message_id=103, text="I am back!", caption=None,
+                photo=None, video=None, animation=None, sticker=None,
+                voice=None, video_note=None, audio=None, document=None,
+                media_group_id=None, reply_to_message=None, answer=AsyncMock(),
+            )
+            ok, _ = await relay_group_message(bot, session, grp, mem2, u2_msg)
+            self.assertTrue(ok)
+            await session.refresh(mem2)
+            self.assertFalse(mem2.is_muted)
+
+            # /catchup returns recent messages cleanly
+            catchup_msg = SimpleNamespace(from_user=SimpleNamespace(id=u2.id), answer=AsyncMock())
+            await handle_catchup_command(catchup_msg)
+            catchup_html = catchup_msg.answer.call_args[0][0]
+            self.assertIn("Catch Up", catchup_html)
+            self.assertIn("Welcome to my AMA!", catchup_html)
+            self.assertIn("I am back!", catchup_html)
+
+            # /unmute works cleanly
+            await set_group_member_muted(session, grp.id, u2.id, True)
+            unmute_msg = SimpleNamespace(from_user=SimpleNamespace(id=u2.id), answer=AsyncMock())
+            await handle_unmute_command(unmute_msg)
+            self.assertIn("Unmuted", unmute_msg.answer.call_args[0][0])
+
+    async def test_v2_switch_join_and_waitlist_notification(self):
+        """Verify 1-tap Leave Current & Join and full-group spot-open waitlist notifications."""
+        from app.database.crud import is_user_in_group_waitlist, toggle_group_spot_waitlist
+        from app.handlers.group_chats import handle_group_switch_join
+        from app.states.states import GroupChatJoinState
+
+        async with get_db_session() as session:
+            u0 = await get_user(session, self.test_user_ids[0])
+            u1 = await get_user(session, self.test_user_ids[1])
+            u2 = await get_user(session, self.test_user_ids[2])
+            u3 = await get_user(session, self.test_user_ids[3])
+            u4 = await get_user(session, self.test_user_ids[4])
+
+            # Fill Group A to max capacity (3/3): u0, u1, u2
+            grp_a, _, _ = await create_group_chat_with_creator(
+                session, u0, "Full Room A", None, 3, None, None, False, "AlphaOne",
+            )
+            await join_group_chat_atomic(session, u1, grp_a.id, "BetaTwo")
+            await join_group_chat_atomic(session, u2, grp_a.id, "GammaThree")
+
+            # Group B created by u4
+            grp_b, _, _ = await create_group_chat_with_creator(
+                session, u4, "Room B Target", None, 5, None, None, False, "DeltaFour",
+            )
+
+            # u3 joins waitlist for full Group A
+            added = await toggle_group_spot_waitlist(session, grp_a.id, u3.id)
+            self.assertTrue(added)
+            self.assertTrue(await is_user_in_group_waitlist(session, grp_a.id, u3.id))
+
+        # u2 leaves Group A -> u3 MUST be notified that a spot opened!
+        bot = MagicMock()
+        bot.send_message = AsyncMock()
+        u2_leave_msg = SimpleNamespace(answer=AsyncMock())
+        async with get_db_session() as session:
+            left = await execute_leave_group_for_user(bot, session, u2.id, u2_leave_msg)
+            self.assertTrue(left)
+
+        waitlist_calls = [
+            c for c in bot.send_message.await_args_list
+            if c.kwargs.get("chat_id") == u3.id and "Spot Opened" in c.kwargs.get("text", "")
+        ]
+        self.assertEqual(len(waitlist_calls), 1)
+
+        # Now u1 (currently in Group A) uses 1-tap Leave Current & Join to switch to Group B
+        st = MagicMock()
+        st._state = None
+        st._data = {}
+        st.clear = AsyncMock(side_effect=lambda: st._data.clear() or setattr(st, "_state", None))
+        st.set_state = AsyncMock(side_effect=lambda s: setattr(st, "_state", s))
+        st.update_data = AsyncMock(side_effect=lambda **kw: st._data.update(kw))
+        cb = SimpleNamespace(
+            data=f"grp_switch_join:{grp_b.id}",
+            from_user=SimpleNamespace(id=u1.id, username="u1"),
+            message=SimpleNamespace(edit_text=AsyncMock(), answer=AsyncMock()),
+            answer=AsyncMock(),
+        )
+        await handle_group_switch_join(cb, bot, st)
+        # Should have exited Group A and entered nickname picker for Group B!
+        self.assertEqual(st._state, GroupChatJoinState.waiting_for_nickname)
+        self.assertEqual(st._data.get("join_group_id"), grp_b.id)
+        async with get_db_session() as session:
+            active_u1 = await get_user_active_group_member(session, u1.id)
+            self.assertIsNone(active_u1)
+
+    async def test_v2_topic_icebreaker_cooldown_and_anonymous_polls(self):
+        """Verify /topic, /icebreaker cooldown, and /poll strictly anonymous voting."""
+        from app.database.crud import create_group_poll, vote_group_poll
+        from app.handlers.group_chats import handle_icebreaker_command, handle_poll_command, handle_topic_command
+        from app.services.group_chat_service import (
+            format_group_poll_html,
+            group_icebreaker_tracker,
+            group_poll_tracker,
+        )
+
+        group_icebreaker_tracker.clear_for_testing()
+        group_poll_tracker.clear_for_testing()
+
+        async with get_db_session() as session:
+            u0 = await get_user(session, self.test_user_ids[0])
+            u1 = await get_user(session, self.test_user_ids[1])
+            grp, _, _ = await create_group_chat_with_creator(
+                session, u0, "Poll & Topic Room", None, 6, None, None, False, "PollMaker",
+                category="games_trivia",
+            )
+            await join_group_chat_atomic(session, u1, grp.id, "VoterTwo")
+
+        bot = MagicMock()
+        msg_counter = [1000]
+
+        async def _send_msg(**kwargs):
+            msg_counter[0] += 1
+            return SimpleNamespace(message_id=msg_counter[0])
+
+        bot.send_message = AsyncMock(side_effect=_send_msg)
+        bot.edit_message_text = AsyncMock()
+
+        # 1. /topic sets pinned topic and broadcasts
+        st = MagicMock()
+        st.clear = AsyncMock()
+        topic_msg = SimpleNamespace(
+            from_user=SimpleNamespace(id=u0.id),
+            text="/topic Best pizza place near AUA?",
+            answer=AsyncMock(),
+        )
+        await handle_topic_command(topic_msg, bot, st)
+        self.assertIn("Best pizza place near AUA?", topic_msg.answer.call_args[0][0])
+
+        # 2. /icebreaker broadcasts once, then enforces 60s cooldown on immediate second call
+        bot.send_message.reset_mock()
+        ice1 = SimpleNamespace(from_user=SimpleNamespace(id=u0.id), answer=AsyncMock())
+        await handle_icebreaker_command(ice1, bot)
+        self.assertEqual(bot.send_message.await_count, 2)  # both u0 and u1 received icebreaker!
+
+        ice2 = SimpleNamespace(from_user=SimpleNamespace(id=u1.id), answer=AsyncMock())
+        await handle_icebreaker_command(ice2, bot)
+        self.assertIn("cooldown", ice2.answer.call_args[0][0].lower())
+
+        # 3. /poll broadcasts anonymous poll & live updates votes without leaking voter identities
+        bot.send_message.reset_mock()
+        poll_msg = SimpleNamespace(
+            from_user=SimpleNamespace(id=u0.id),
+            text="/poll Coffee or Tea? | Coffee | Tea | Matcha",
+            answer=AsyncMock(),
+        )
+        await handle_poll_command(poll_msg, bot)
+        self.assertEqual(bot.send_message.await_count, 2)
+
+        async with get_db_session() as session:
+            poll = await create_group_poll(session, grp.id, u0.id, "PollMaker", "Best Study Spot?", ["Library", "Pab"])
+            _, opts, counts, total, status1 = await vote_group_poll(session, poll.id, u0.id, 0)
+            self.assertEqual(status1, "voted")
+            self.assertEqual(counts, [1, 0])
+            self.assertEqual(total, 1)
+
+            # u1 votes for option 1, then switches to option 0
+            _, _, counts, total, status2 = await vote_group_poll(session, poll.id, u1.id, 1)
+            self.assertEqual(status2, "voted")
+            self.assertEqual(counts, [1, 1])
+            _, _, counts, total, status3 = await vote_group_poll(session, poll.id, u1.id, 0)
+            self.assertEqual(status3, "changed")
+            self.assertEqual(counts, [2, 0])
+            self.assertEqual(total, 2)
+
+            rendered = format_group_poll_html(poll.question, poll.creator_nickname, opts, counts, total)
+            self.assertIn("100% (2)", rendered)
+            self.assertIn("2 anonymous votes", rendered)
+            # Voter nickname "VoterTwo" must NEVER appear in the anonymous poll card!
+            self.assertNotIn("VoterTwo", rendered)
+
 
 if __name__ == "__main__":
     unittest.main()

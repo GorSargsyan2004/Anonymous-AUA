@@ -1220,6 +1220,32 @@ class UserCourse(Base):
 GROUP_CHAT_MIN_CAPACITY = 3
 GROUP_CHAT_MAX_CAPACITY = 15
 
+GROUP_CHAT_CATEGORIES = [
+    {"key": "discussion", "label": "Discussion", "emoji": "💬", "short_label": "Discussion"},
+    {"key": "debate", "label": "Debate", "emoji": "⚖️", "short_label": "Debate"},
+    {"key": "killing_time", "label": "Killing Time", "emoji": "⏳", "short_label": "Killing Time"},
+    {"key": "interview_ama", "label": "Interview / AMA", "emoji": "🎙️", "short_label": "AMA"},
+    {"key": "confessions_vent", "label": "Confessions & Vent", "emoji": "🤫", "short_label": "Confessions"},
+    {"key": "study_academics", "label": "Study & Academics", "emoji": "📚", "short_label": "Study"},
+    {"key": "games_trivia", "label": "Games & Trivia", "emoji": "🎮", "short_label": "Games"},
+    {"key": "interests_fandoms", "label": "Interests & Fandoms", "emoji": "🎵", "short_label": "Interests"},
+]
+GROUP_CHAT_CATEGORY_MAP = {c["key"]: c for c in GROUP_CHAT_CATEGORIES}
+DEFAULT_GROUP_CHAT_CATEGORY = "discussion"
+
+
+def normalize_group_category(raw: Optional[str]) -> str:
+    """Normalize a category key to a valid predefined group category (defaults to 'discussion')."""
+    if not raw:
+        return DEFAULT_GROUP_CHAT_CATEGORY
+    key = str(raw).strip().lower()
+    return key if key in GROUP_CHAT_CATEGORY_MAP else DEFAULT_GROUP_CHAT_CATEGORY
+
+
+def get_group_category_meta(category: Optional[str]) -> dict:
+    """Return metadata dict (key, label, emoji, short_label) for a group category."""
+    return GROUP_CHAT_CATEGORY_MAP[normalize_group_category(category)]
+
 
 class GroupChat(Base):
     """Represents a user-created digital anonymous group chat inside the Telegram bot."""
@@ -1231,6 +1257,17 @@ class GroupChat(Base):
     )
     name: Mapped[str] = mapped_column(String(40), nullable=False)
     description: Mapped[Optional[str]] = mapped_column(String(200), nullable=True)
+    category: Mapped[str] = mapped_column(
+        String(32),
+        default=DEFAULT_GROUP_CHAT_CATEGORY,
+        nullable=False,
+        server_default=text("'discussion'"),
+        index=True,
+    )
+    current_topic: Mapped[Optional[str]] = mapped_column(String(200), nullable=True)
+    ama_host_enabled: Mapped[bool] = mapped_column(
+        Boolean, default=False, nullable=False, server_default=text("false")
+    )
     max_participants: Mapped[int] = mapped_column(
         Integer, default=10, nullable=False, server_default=text("10")
     )
@@ -1253,15 +1290,19 @@ class GroupChat(Base):
     bans = relationship("GroupChatBan", back_populates="group", cascade="all, delete-orphan")
     messages = relationship("GroupChatMessage", back_populates="group", cascade="all, delete-orphan")
     moderation_logs = relationship("GroupModerationLog", back_populates="group", cascade="all, delete-orphan")
+    waitlist_entries = relationship("GroupSpotWaitlist", back_populates="group", cascade="all, delete-orphan")
+    polls = relationship("GroupChatPoll", back_populates="group", cascade="all, delete-orphan")
 
     def __init__(self, **kwargs):
+        kwargs.setdefault("category", DEFAULT_GROUP_CHAT_CATEGORY)
+        kwargs.setdefault("ama_host_enabled", False)
         kwargs.setdefault("max_participants", 10)
         kwargs.setdefault("verified_only", False)
         kwargs.setdefault("is_active", True)
         super().__init__(**kwargs)
 
     def __repr__(self) -> str:
-        return f"<GroupChat id={self.id} name={self.name!r} active={self.is_active}>"
+        return f"<GroupChat id={self.id} name={self.name!r} cat={self.category!r} active={self.is_active}>"
 
 
 class GroupChatMember(Base):
@@ -1279,6 +1320,9 @@ class GroupChatMember(Base):
     nickname_lower: Mapped[str] = mapped_column(String(24), nullable=False)
     is_active: Mapped[bool] = mapped_column(
         Boolean, default=True, nullable=False, server_default=text("true"), index=True
+    )
+    is_muted: Mapped[bool] = mapped_column(
+        Boolean, default=False, nullable=False, server_default=text("false")
     )
     joined_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), nullable=False
@@ -1298,6 +1342,7 @@ class GroupChatMember(Base):
         if "nickname" in kwargs and "nickname_lower" not in kwargs and kwargs["nickname"]:
             kwargs["nickname_lower"] = str(kwargs["nickname"]).strip().lower()
         kwargs.setdefault("is_active", True)
+        kwargs.setdefault("is_muted", False)
         super().__init__(**kwargs)
 
     def __repr__(self) -> str:
@@ -1383,6 +1428,89 @@ class GroupModerationLog(Base):
 
     def __repr__(self) -> str:
         return f"<GroupModerationLog id={self.id} group={self.group_id}>"
+
+
+class GroupSpotWaitlist(Base):
+    """Tracks users who opted in to be notified when a spot opens in a full group chat."""
+    __tablename__ = "group_spot_waitlist"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    group_id: Mapped[int] = mapped_column(
+        Integer, ForeignKey("group_chats.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    user_id: Mapped[int] = mapped_column(
+        BigInteger, ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), nullable=False
+    )
+
+    group = relationship("GroupChat", back_populates="waitlist_entries")
+
+    __table_args__ = (
+        UniqueConstraint("group_id", "user_id", name="uq_group_spot_waitlist_user"),
+    )
+
+    def __repr__(self) -> str:
+        return f"<GroupSpotWaitlist group={self.group_id} user={self.user_id}>"
+
+
+class GroupChatPoll(Base):
+    """Anonymous in-group quick poll created via /poll."""
+    __tablename__ = "group_chat_polls"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    group_id: Mapped[int] = mapped_column(
+        Integer, ForeignKey("group_chats.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    creator_user_id: Mapped[Optional[int]] = mapped_column(
+        BigInteger, ForeignKey("users.id", ondelete="SET NULL"), nullable=True
+    )
+    creator_nickname: Mapped[str] = mapped_column(String(24), nullable=False)
+    question: Mapped[str] = mapped_column(String(200), nullable=False)
+    options_json: Mapped[str] = mapped_column(Text, nullable=False)
+    is_active: Mapped[bool] = mapped_column(
+        Boolean, default=True, nullable=False, server_default=text("true")
+    )
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), nullable=False, index=True
+    )
+
+    group = relationship("GroupChat", back_populates="polls")
+    votes = relationship("GroupChatPollVote", back_populates="poll", cascade="all, delete-orphan")
+
+    def __init__(self, **kwargs):
+        kwargs.setdefault("is_active", True)
+        super().__init__(**kwargs)
+
+    def __repr__(self) -> str:
+        return f"<GroupChatPoll id={self.id} group={self.group_id} q={self.question!r}>"
+
+
+class GroupChatPollVote(Base):
+    """Stores one anonymous vote per user per group poll (voter identity is never shown to members)."""
+    __tablename__ = "group_chat_poll_votes"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    poll_id: Mapped[int] = mapped_column(
+        Integer, ForeignKey("group_chat_polls.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    user_id: Mapped[int] = mapped_column(
+        BigInteger, ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    option_index: Mapped[int] = mapped_column(Integer, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), nullable=False
+    )
+
+    poll = relationship("GroupChatPoll", back_populates="votes")
+
+    __table_args__ = (
+        UniqueConstraint("poll_id", "user_id", name="uq_group_chat_poll_vote_user"),
+    )
+
+    def __repr__(self) -> str:
+        return f"<GroupChatPollVote poll={self.poll_id} user={self.user_id} opt={self.option_index}>"
 
 
 
