@@ -301,11 +301,10 @@ async def match_user_in_queue(
     candidate_mode_col = func.lower(func.coalesce(User.search_mode, SEARCH_MODE_PREFERENCES))
 
     # Strict intent isolation:
-    # - romance <-> {romance, preferences} (never matched with friendship or killing_time)
-    # - friendship / killing_time <-> {friendship, killing_time, preferences} (never matched with romance)
-    # - preferences <-> any mode whose sex & orientation mutually match
+    # - romance <-> romance ONLY (never matched with friendship, killing_time, or preferences)
+    # - friendship / killing_time / preferences <-> {friendship, killing_time, preferences} (never matched with romance)
     if current_mode == SEARCH_MODE_ROMANCE:
-        conditions.append(candidate_mode_col.in_([SEARCH_MODE_ROMANCE, SEARCH_MODE_PREFERENCES]))
+        conditions.append(candidate_mode_col == SEARCH_MODE_ROMANCE)
         intent_rank = case(
             (candidate_mode_col == SEARCH_MODE_ROMANCE, 0),
             else_=1,
@@ -322,6 +321,7 @@ async def match_user_in_queue(
             else_=2,
         )
     else:
+        conditions.append(candidate_mode_col != SEARCH_MODE_ROMANCE)
         intent_rank = case(
             (candidate_mode_col == SEARCH_MODE_PREFERENCES, 0),
             else_=1,

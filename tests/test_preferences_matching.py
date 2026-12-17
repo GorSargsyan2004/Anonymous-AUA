@@ -307,8 +307,8 @@ async def test_preferences_matching():
         assert "straight" in u1_romance.target_orientations and "bisexual" in u1_romance.target_orientations
         logger.info("Scenario F4 Passed: 'Looking for romance' applied romantic preferences based on sex/orientation.")
 
-        # Scenario G: Strict Intent Isolation (romance NEVER matches friendship or killing_time)
-        # U1 = Straight Male (romance), U2 = Straight Female (friendship / killing_time / romance)
+        # Scenario G: Strict Intent Isolation (romance matches ONLY romance — never friendship, killing_time, or preferences)
+        # U1 = Straight Male (romance), U2 = Straight Female (friendship / killing_time / preferences / romance)
         await apply_user_search_mode(session, U1, mode=SEARCH_MODE_ROMANCE)
         await apply_user_search_mode(session, U2, mode=SEARCH_MODE_FRIENDSHIP)
 
@@ -323,6 +323,16 @@ async def test_preferences_matching():
         c3, s3 = await match_user_in_queue(session, U2, allowed_candidate_ids=ALL_TEST_USERS, ignore_rematch_cooldown=True)
         assert c3 is None and s3 is None, "Killing Time user must NOT match with Romance user!"
 
+        # U2 switches to preferences (accepting male/straight) and searches while U1 (romance) is in queue -> MUST NOT match!
+        await apply_user_search_mode(session, U2, mode=SEARCH_MODE_PREFERENCES)
+        await update_user_preferences(session, U2, target_sexes=["male"], target_orientations=["straight", "bisexual"])
+        c3b, s3b = await match_user_in_queue(session, U2, allowed_candidate_ids=ALL_TEST_USERS, ignore_rematch_cooldown=True)
+        assert c3b is None and s3b is None, "Preferences user must NOT match with Romance user!"
+
+        # And U1 (romance) searching while U2 (preferences) is in queue -> MUST NOT match!
+        c3c, s3c = await match_user_in_queue(session, U1, allowed_candidate_ids=ALL_TEST_USERS, ignore_rematch_cooldown=True)
+        assert c3c is None and s3c is None, "Romance user must NOT match with Preferences user!"
+
         # U2 switches to romance -> MUST match U1 immediately!
         await apply_user_search_mode(session, U2, mode=SEARCH_MODE_ROMANCE)
         c4, s4 = await match_user_in_queue(session, U2, allowed_candidate_ids=ALL_TEST_USERS, ignore_rematch_cooldown=True)
@@ -330,32 +340,35 @@ async def test_preferences_matching():
         assert s4 is not None and s4.is_active is True
         await end_active_session(session, U1)
 
-        # Intent priority check: exact romance <-> romance beats romance <-> preferences even with larger priority gap
+        # Intent priority check: exact friendship <-> friendship beats friendship <-> killing_time even with larger priority gap
         u5_obj = await get_or_create_user(session, U5, username="bi_female_pref")
         await update_user_profile(session, U5, sex="female", orientation="bisexual")
         u1_obj = await session.get(User, U1)
         u2_obj = await session.get(User, U2)
         u5_obj = await session.get(User, U5)
         u1_obj.priority = 50
-        u2_obj.priority = 80  # larger priority diff, but exact romance match
-        u5_obj.priority = 50  # exact priority diff 0, but preferences mode
+        u2_obj.priority = 80  # larger priority diff, but exact friendship match
+        u5_obj.priority = 50  # exact priority diff 0, but killing_time mode
         await session.commit()
 
-        await apply_user_search_mode(session, U2, mode=SEARCH_MODE_ROMANCE)
-        await apply_user_search_mode(session, U5, mode=SEARCH_MODE_PREFERENCES)
-        await update_user_preferences(session, U5, target_sexes=["male"], target_orientations=["straight", "bisexual"])
-        await match_user_in_queue(session, U2, allowed_candidate_ids=ALL_TEST_USERS, ignore_rematch_cooldown=True)
-        await match_user_in_queue(session, U5, allowed_candidate_ids=ALL_TEST_USERS, ignore_rematch_cooldown=True)
+        await apply_user_search_mode(session, U2, mode=SEARCH_MODE_FRIENDSHIP)
+        await apply_user_search_mode(session, U5, mode=SEARCH_MODE_KILLING_TIME)
+        # Put both U2 and U5 directly into the waiting queue simultaneously
+        u2_obj = await session.get(User, U2)
+        u5_obj = await session.get(User, U5)
+        u2_obj.is_searching = True
+        u5_obj.is_searching = True
+        await session.commit()
 
-        await apply_user_search_mode(session, U1, mode=SEARCH_MODE_ROMANCE)
+        await apply_user_search_mode(session, U1, mode=SEARCH_MODE_FRIENDSHIP)
         best_cand, best_sess = await match_user_in_queue(
             session, U1, allowed_candidate_ids=ALL_TEST_USERS, ignore_rematch_cooldown=True
         )
         assert best_cand is not None and best_cand.id == U2, (
-            f"Expected exact romance match (U2) to outrank preferences match (U5), got {best_cand.id if best_cand else None}"
+            f"Expected exact friendship match (U2) to outrank killing_time match (U5), got {best_cand.id if best_cand else None}"
         )
         await end_active_session(session, U1)
-        logger.info("Scenario G Passed: Strict intent isolation and exact-mode priority verified!")
+        logger.info("Scenario G Passed: Strict romance-only isolation and exact-mode priority verified!")
 
     await cleanup_users()
     logger.info("ALL PREFERENCES MATCHING TESTS PASSED SUCCESSFULLY! 🎉")

@@ -1843,8 +1843,7 @@ async def handle_inactivity_next(callback: CallbackQuery, bot: Bot) -> None:
             pass
 
         # Enter queue
-        db_user = await get_user(session, user_id=user_id)
-        candidate, new_session = await match_user_in_queue(session, current_user=db_user)
+        candidate, new_session = await match_user_in_queue(session, user_id=user_id)
 
     await callback.answer()
 
