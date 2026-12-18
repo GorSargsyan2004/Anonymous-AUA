@@ -7554,17 +7554,17 @@ a,
   .top-navbar {
     backdrop-filter: blur(12px);
     -webkit-backdrop-filter: blur(12px);
-    background: rgba(9, 15, 30, 0.84);
+    background: rgba(var(--surface-deep-rgb), 0.86);
   }
 
   .glass-card,
   .home-contact-pill {
     backdrop-filter: none;
     -webkit-backdrop-filter: none;
-    background: linear-gradient(155deg, rgba(16, 26, 52, 0.88) 0%, rgba(9, 16, 34, 0.92) 100%);
+    background: linear-gradient(155deg, rgba(var(--surface-elevated-rgb), 0.9) 0%, rgba(var(--surface-deep-rgb), 0.94) 100%);
     box-shadow:
       0 6px 20px -6px rgba(0, 0, 0, 0.7),
-      inset 0 1px 0 0 rgba(255, 255, 255, 0.08);
+      inset 0 1px 0 0 rgba(255, 255, 255, 0.1);
   }
 
   .hero-illuminate-group {
@@ -9655,13 +9655,35 @@ a,
   transform: scale(0.97);
 }
 
-.theme-switcher-swatch {
-  width: 10px;
-  height: 10px;
-  border-radius: 50%;
+.theme-switcher-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 14px;
+  line-height: 1;
+  color: var(--neon-blue-bright);
+  text-shadow: 0 0 10px rgba(var(--accent-rgb), 0.65);
   flex-shrink: 0;
-  background: var(--neon-blue);
-  box-shadow: 0 0 8px rgba(var(--accent-rgb), 0.7);
+}
+
+.navbar-stata-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  text-decoration: none;
+  border-color: rgba(var(--accent-rgb), 0.42);
+  color: var(--neon-blue-bright);
+  padding: 6px 10px;
+  font-size: 12.5px;
+  font-weight: 700;
+  height: 36px;
+  border-radius: var(--radius-pill);
+  white-space: nowrap;
+}
+
+.navbar-stata-btn:hover {
+  border-color: var(--neon-blue-bright);
+  background: rgba(var(--accent-rgb), 0.16);
 }
 
 .theme-switcher-label {
@@ -10096,30 +10118,162 @@ html[data-theme="christmas"] .home-contact-pill {
   background: linear-gradient(135deg, rgba(13, 33, 24, 0.88), rgba(7, 19, 13, 0.92));
 }
 
-/* Mobile Responsive Adjustments for Theme Switcher */
+/* Harmonize AI Assistant Tab & Card with Evergreen + Warm Gold + Crimson */
+html[data-theme="christmas"] .nav-tab-ai {
+  border-color: rgba(245, 196, 81, 0.36) !important;
+  background: linear-gradient(135deg, rgba(245, 196, 81, 0.14), rgba(225, 29, 72, 0.12)) !important;
+  box-shadow: 0 0 16px rgba(245, 196, 81, 0.14);
+}
+
+html[data-theme="christmas"] .nav-tab-ai:hover,
+html[data-theme="christmas"] .nav-tab-ai.active {
+  border-color: rgba(253, 230, 138, 0.68) !important;
+  background: linear-gradient(135deg, rgba(245, 196, 81, 0.24), rgba(225, 29, 72, 0.2)) !important;
+  box-shadow: 0 0 22px rgba(245, 196, 81, 0.28), inset 0 1px 0 rgba(255, 255, 255, 0.18) !important;
+}
+
+html[data-theme="christmas"] .ai-sparkle-icon {
+  background: linear-gradient(135deg, #FEF3C7 0%, #F5C451 55%, #FB7185 100%);
+  -webkit-background-clip: text;
+  -webkit-text-fill-color: transparent;
+  filter: drop-shadow(0 0 8px rgba(245, 196, 81, 0.6));
+}
+
+html[data-theme="christmas"] .home-ai-card {
+  border-color: rgba(245, 196, 81, 0.4) !important;
+  background:
+    radial-gradient(circle at top right, rgba(225, 29, 72, 0.16), transparent 58%),
+    linear-gradient(145deg, rgba(16, 40, 29, 0.92), rgba(7, 19, 14, 0.96)) !important;
+}
+
+/* Mobile Responsive Header & Theme Switcher Polish (Always Crisp 2-Row Bar) */
 @media (max-width: 768px) {
-  .theme-switcher-btn {
-    height: 32px;
-    padding: 0 9px;
+  .top-navbar {
+    padding: 8px 10px 9px;
+    gap: 6px;
+    row-gap: 8px;
+  }
+
+  .brand-cluster {
+    padding: 3px 5px;
+    gap: 6px;
+  }
+
+  .brand-dot {
+    width: 7px;
+    height: 7px;
+  }
+
+  .brand-title {
+    font-size: 17.5px;
+    gap: 4px;
+  }
+
+  .navbar-right-controls {
+    order: 2;
+    gap: 5px;
+    margin-left: auto;
+  }
+
+  .auth-bar {
     gap: 5px;
   }
 
-  .theme-switcher-label {
+  .theme-switcher-btn {
+    width: 32px;
+    height: 32px;
+    padding: 0;
+    border-radius: 50%;
+    gap: 0;
+  }
+
+  .theme-switcher-icon {
+    font-size: 14px;
+  }
+
+  .theme-switcher-label,
+  .theme-switcher-caret {
     display: none;
+  }
+
+  .theme-switcher-menu {
+    position: fixed;
+    top: 58px;
+    right: 12px;
+    left: auto;
+    min-width: 220px;
+    max-width: calc(100vw - 24px);
+  }
+
+  .navbar-stata-btn {
+    height: 32px;
+    padding: 0 9px;
+    font-size: 11.5px;
+    gap: 4px;
+  }
+
+  .navbar-notif-btn,
+  .navbar-profile-btn {
+    width: 32px;
+    height: 32px;
+  }
+
+  .navbar-notif-btn svg {
+    width: 16px;
+    height: 16px;
+  }
+
+  .auth-bar .btn-glass:not(.navbar-stata-btn),
+  .auth-bar .btn-illuminated {
+    height: 32px;
+    padding: 0 10px;
+    font-size: 12px;
+    border-radius: var(--radius-pill);
+  }
+
+  .nav-tabs {
+    padding-top: 7px;
+    padding-bottom: 1px;
+    gap: 5px;
+    mask-image: linear-gradient(to right, #000 0%, #000 90%, transparent 100%);
+    -webkit-mask-image: linear-gradient(to right, #000 0%, #000 90%, transparent 100%);
+  }
+
+  .nav-tab {
+    padding: 6px 12px;
+    font-size: 12.5px;
   }
 
   .christmas-lights-bar {
     left: 10px;
     right: 10px;
     bottom: -8px;
-    height: 15px;
+    height: 14px;
   }
 
   .brand-santa-hat {
-    top: -11px;
-    left: -6px;
-    width: 21px;
-    height: 19px;
+    top: -10px;
+    left: -5px;
+    width: 19px;
+    height: 17px;
+  }
+}
+
+@media (max-width: 420px) {
+  .navbar-stata-icon {
+    display: none;
+  }
+
+  .navbar-stata-btn {
+    padding: 0 8px;
+    font-size: 11px;
+  }
+
+  .home-kicker {
+    font-size: 9.5px;
+    letter-spacing: 0.05em;
+    padding: 5px 11px;
+    gap: 5px;
   }
 }
 

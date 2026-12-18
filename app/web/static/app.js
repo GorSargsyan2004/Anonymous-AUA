@@ -975,7 +975,7 @@ function renderNavbarAuth() {
   const badgeCls = unreadCount > 0 ? "" : " hidden";
   const badgeTxt = unreadCount > 99 ? "99+" : String(unreadCount);
   const stataBtnHtml = state.user?.is_stata_admin
-    ? `<a href="/stata" class="btn-glass btn-sm" title="Platform &amp; Bot Telemetry (/stata)" style="display:inline-flex;align-items:center;gap:5px;text-decoration:none;border-color:rgba(56,189,248,0.45);color:#7DD3FC;padding:6px 10px;font-size:0.78rem;font-weight:700;"><span>📊</span><span>/stata</span></a>`
+    ? `<a href="/stata" class="btn-glass btn-sm navbar-stata-btn" title="Platform &amp; Bot Telemetry (/stata)"><span class="navbar-stata-icon" aria-hidden="true">📊</span><span>/stata</span></a>`
     : "";
 
   container.innerHTML = `
@@ -12097,6 +12097,7 @@ const AUAHUB_THEMES = {
     label: "Winter",
     fullName: "Christmas & Winter",
     themeColor: "#050D09",
+    icon: "❄",
     swatch: "#F5C451",
     snow: true,
   },
@@ -12104,6 +12105,7 @@ const AUAHUB_THEMES = {
     label: "Midnight",
     fullName: "Cyber Midnight",
     themeColor: "#050609",
+    icon: "☾",
     swatch: "#38BDF8",
     snow: false,
   },
@@ -12368,6 +12370,9 @@ function setSiteTheme(themeId, options = {}) {
   if (metaColor) {
     metaColor.setAttribute("content", meta.themeColor);
   }
+
+  const iconEl = document.getElementById("themeSwitcherIcon");
+  if (iconEl) iconEl.textContent = meta.icon;
 
   const labelEl = document.getElementById("themeSwitcherLabel");
   if (labelEl) labelEl.textContent = meta.label;
