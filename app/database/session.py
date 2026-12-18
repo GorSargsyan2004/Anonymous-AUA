@@ -569,6 +569,27 @@ async def init_db() -> None:
                 "ALTER TABLE group_chat_members ADD COLUMN IF NOT EXISTS is_muted BOOLEAN NOT NULL DEFAULT false;"
             )
         )
+        # Optional Vibe Profile columns (Mini MBTI + Interests)
+        await conn.execute(
+            text(
+                "ALTER TABLE users ADD COLUMN IF NOT EXISTS mbti_type VARCHAR(4);"
+            )
+        )
+        await conn.execute(
+            text(
+                "ALTER TABLE users ADD COLUMN IF NOT EXISTS vibe_interests VARCHAR(256);"
+            )
+        )
+        await conn.execute(
+            text(
+                "ALTER TABLE users ADD COLUMN IF NOT EXISTS show_vibe_on_match BOOLEAN NOT NULL DEFAULT true;"
+            )
+        )
+        await conn.execute(
+            text(
+                "ALTER TABLE users ADD COLUMN IF NOT EXISTS vibe_romance_prompted BOOLEAN NOT NULL DEFAULT false;"
+            )
+        )
 
 
 

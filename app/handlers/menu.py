@@ -230,19 +230,30 @@ async def build_settings_hub_view(
     if show_typing is None:
         show_typing = True
 
+    from app.services.vibe_matcher import normalize_mbti, parse_vibe_interests
+
     sex_str = user.sex.capitalize() if user.sex else "Not set"
     orient_str = user.orientation.capitalize() if user.orientation else "Not set"
     verif_str = "🎓 Verified (@edu.aua.am)" if is_verif else "Not verified yet"
     typing_str = "Visible (ON)" if show_typing else "Hidden / Stealth (OFF)"
+    mbti_val = normalize_mbti(getattr(user, "mbti_type", None))
+    ints_val = parse_vibe_interests(getattr(user, "vibe_interests", None))
+    vibe_parts = []
+    if mbti_val:
+        vibe_parts.append(mbti_val)
+    if ints_val:
+        vibe_parts.append(f"{len(ints_val)} interest{'s' if len(ints_val) != 1 else ''}")
+    vibe_str = " • ".join(vibe_parts) if vibe_parts else "Not set (/vibe)"
 
     text = (
         "⚙️ <b>Profile & Settings</b>\n"
         "━━━━━━━━━━━━━━━━━━━━━━━━━━\n"
         f"• <b>Sex:</b> {html.escape(sex_str)}\n"
         f"• <b>Orientation:</b> {html.escape(orient_str)}\n"
+        f"• <b>Vibe Profile:</b> {html.escape(vibe_str)}\n"
         f"• <b>AUA Verification:</b> {verif_str}\n"
         f"• <b>Typing Indicator:</b> {typing_str}\n\n"
-        "<i>Manage your profile, matching filters, privacy toggles, or account data:</i>"
+        "<i>Manage your profile, vibe &amp; interests, matching filters, or account data:</i>"
     )
     kb = get_menu_settings_keyboard(is_verified=is_verif, show_typing=show_typing)
     return text, kb
@@ -940,6 +951,15 @@ async def handle_menu_action_callback(callback: CallbackQuery, bot: Bot, state: 
         return
 
     # ── Profile & Settings Actions ───────────────────────────────────────────
+    if action == "vibe":
+        from app.handlers.vibe import build_vibe_hub_view
+
+        async with get_db_session() as session:
+            text, kb = await build_vibe_hub_view(session, user_id=user_id, username=username)
+        await _edit_or_send(callback, text, reply_markup=kb)
+        await callback.answer()
+        return
+
     if action == "preferences":
         async with get_db_session() as session:
             user = await get_or_create_user(session, user_id=user_id, username=username)

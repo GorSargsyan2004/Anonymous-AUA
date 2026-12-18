@@ -1193,6 +1193,7 @@ def get_menu_settings_keyboard(
 ) -> InlineKeyboardMarkup:
     """Return the Profile & Settings sub-menu keyboard."""
     builder = InlineKeyboardBuilder()
+    builder.button(text="✨ Vibe & Interests (/vibe)", callback_data="menu:act:vibe")
     builder.button(text="⚙️ Matching Preferences", callback_data="menu:act:preferences")
     builder.button(text="👤 Update Sex / Orientation", callback_data="menu:act:profile")
     verif_label = "✅ AUA Student Verified 🎓" if is_verified else "🎓 Verify AUA Email (@edu.aua.am)"
@@ -1202,7 +1203,7 @@ def get_menu_settings_keyboard(
     builder.button(text="🚫 Blocklist & Chapters", callback_data="menu:act:blocklist:settings")
     builder.button(text="🗑️ Delete Account & Data", callback_data="menu:act:delete_me")
     builder.button(text="« Main Menu", callback_data="menu:root")
-    builder.adjust(1, 1, 1, 1, 1, 1, 1)
+    builder.adjust(1, 1, 1, 1, 1, 1, 1, 1)
     return builder.as_markup()
 
 
@@ -1216,6 +1217,155 @@ def get_menu_info_keyboard() -> InlineKeyboardMarkup:
     builder.button(text="💡 Send Suggestion to Admins", callback_data="menu:act:suggestion")
     builder.button(text="« Main Menu", callback_data="menu:root")
     builder.adjust(2, 2, 1, 1)
+    return builder.as_markup()
+
+
+# ==============================================================================
+# Vibe Profile (Mini MBTI Quiz & Interest Tags) Keyboards
+# ==============================================================================
+
+def get_vibe_hub_keyboard(
+    has_mbti: bool = False,
+    interests_count: int = 0,
+    show_on_match: bool = True,
+    has_any_vibe: bool = False,
+    from_romance: bool = False,
+) -> InlineKeyboardMarkup:
+    """Return the main /vibe profile setup & management keyboard."""
+    from app.services.vibe_matcher import MAX_VIBE_INTERESTS
+
+    rom_flag = "1" if from_romance else "0"
+    builder = InlineKeyboardBuilder()
+    pattern: List[int] = []
+
+    if from_romance and has_any_vibe:
+        builder.button(text="💘 Start Romance Search Now", callback_data="vibe_rom_search")
+        pattern.append(1)
+
+    quiz_label = "🔄 Retake 15s Mini MBTI Quiz" if has_mbti else "🧠 Take 15s Mini MBTI Quiz"
+    builder.button(text=quiz_label, callback_data=f"vibe:q:0::{rom_flag}")
+    pattern.append(1)
+
+    builder.button(text="🔤 I Already Know My MBTI", callback_data=f"vibe:pick_mbti:{rom_flag}")
+    pattern.append(1)
+
+    builder.button(
+        text=f"🎯 Pick Interests ({interests_count}/{MAX_VIBE_INTERESTS})",
+        callback_data=f"vibe:interests:{rom_flag}",
+    )
+    pattern.append(1)
+
+    vis_label = "👁️ Show My MBTI on Match: ON" if show_on_match else "🙈 Show My MBTI on Match: OFF (Hidden)"
+    builder.button(text=vis_label, callback_data=f"vibe:toggle_vis:{rom_flag}")
+    pattern.append(1)
+
+    if has_any_vibe:
+        builder.button(text="🗑️ Clear Vibe Profile", callback_data=f"vibe:clear:{rom_flag}")
+        pattern.append(1)
+
+    builder.button(text="« Settings", callback_data="menu:settings")
+    builder.button(text="🏠 Main Menu", callback_data="menu:root")
+    pattern.append(2)
+
+    builder.adjust(*pattern)
+    return builder.as_markup()
+
+
+def get_vibe_quiz_question_keyboard(
+    step_index: int,
+    collected_letters: str = "",
+    from_romance: bool = False,
+) -> InlineKeyboardMarkup:
+    """Return stateless 1-tap answer buttons for step_index (0..3) of the Mini MBTI quiz."""
+    from app.services.vibe_matcher import MINI_MBTI_QUESTIONS
+
+    rom_flag = "1" if from_romance else "0"
+    q = MINI_MBTI_QUESTIONS[step_index]
+    builder = InlineKeyboardBuilder()
+    pattern: List[int] = []
+
+    for letter, label in q["options"]:
+        next_letters = f"{collected_letters}{letter}"
+        builder.button(
+            text=label,
+            callback_data=f"vibe:q:{step_index + 1}:{next_letters}:{rom_flag}",
+        )
+        pattern.append(1)
+
+    if step_index == 0:
+        builder.button(text="🔤 I Already Know My Type", callback_data=f"vibe:pick_mbti:{rom_flag}")
+        pattern.append(1)
+
+    if from_romance:
+        builder.button(text="⏭️ Skip & Search Romance", callback_data="vibe_rom_skip")
+        pattern.append(1)
+    else:
+        builder.button(text="« Back to Vibe Profile", callback_data=f"vibe:hub:{rom_flag}")
+        pattern.append(1)
+
+    builder.adjust(*pattern)
+    return builder.as_markup()
+
+
+def get_vibe_mbti_picker_keyboard(
+    current_mbti: Optional[str] = None,
+    from_romance: bool = False,
+) -> InlineKeyboardMarkup:
+    """Return a clean 4x4 grid of all 16 MBTI types for users who already know their type."""
+    from app.services.vibe_matcher import MBTI_ORDERED_LIST
+
+    rom_flag = "1" if from_romance else "0"
+    cur = (current_mbti or "").strip().upper()
+    builder = InlineKeyboardBuilder()
+    for code in MBTI_ORDERED_LIST:
+        label = f"✓ {code}" if code == cur else code
+        builder.button(text=label, callback_data=f"vibe:set_mbti:{code}:{rom_flag}")
+    builder.button(text="« Back to Vibe Profile", callback_data=f"vibe:hub:{rom_flag}")
+    builder.adjust(4, 4, 4, 4, 1)
+    return builder.as_markup()
+
+
+def get_vibe_interests_keyboard(
+    selected_keys: Sequence[str],
+    from_romance: bool = False,
+) -> InlineKeyboardMarkup:
+    """Return 2-column interest tag toggle checkboxes (max 5)."""
+    from app.services.vibe_matcher import VIBE_INTERESTS
+
+    rom_flag = "1" if from_romance else "0"
+    sel_set = set(selected_keys)
+    builder = InlineKeyboardBuilder()
+    for item in VIBE_INTERESTS:
+        key = item["key"]
+        prefix = "✅ " if key in sel_set else "⬜ "
+        builder.button(
+            text=f"{prefix}{item['emoji']} {item['label']}",
+            callback_data=f"vibe:int:{key}:{rom_flag}",
+        )
+
+    pattern = [2] * (len(VIBE_INTERESTS) // 2)
+    if len(VIBE_INTERESTS) % 2:
+        pattern.append(1)
+
+    if from_romance:
+        builder.button(text="💘 Save & Start Romance Search", callback_data="vibe_rom_search")
+        builder.button(text="« Back to Vibe Profile", callback_data=f"vibe:hub:{rom_flag}")
+        pattern.extend([1, 1])
+    else:
+        builder.button(text="💾 Done", callback_data=f"vibe:hub:{rom_flag}")
+        pattern.append(1)
+
+    builder.adjust(*pattern)
+    return builder.as_markup()
+
+
+def get_vibe_romance_prompt_keyboard() -> InlineKeyboardMarkup:
+    """Return optional 1-time prompt when selecting 'Looking for romance' without a Vibe Profile."""
+    builder = InlineKeyboardBuilder()
+    builder.button(text="✨ Take 20s Vibe & Interests Quiz", callback_data="vibe_rom_start")
+    builder.button(text="⏭️ Skip & Search Now", callback_data="vibe_rom_skip")
+    builder.button(text="« Back to Search Modes", callback_data="menu:act:search")
+    builder.adjust(1, 1, 1)
     return builder.as_markup()
 
 

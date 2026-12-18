@@ -328,7 +328,7 @@ async def match_user_in_queue(
         )
 
     candidate_stmt = (
-        select(User)
+        select(User, intent_rank.label("intent_rank"))
         .where(*conditions)
         .order_by(
             intent_rank.asc(),
@@ -337,11 +337,34 @@ async def match_user_in_queue(
             User.created_at.asc(),
         )
         .with_for_update(skip_locked=True)
-        .limit(1)
+        .limit(10)
     )
 
     candidate_res = await session.execute(candidate_stmt)
-    candidate = candidate_res.scalar_one_or_none()
+    candidate_rows = candidate_res.all()
+
+    candidate: Optional[User] = None
+    if candidate_rows:
+        candidate = candidate_rows[0][0]
+        if len(candidate_rows) > 1:
+            from app.services.vibe_matcher import compute_vibe_compatibility, user_has_vibe_profile
+
+            if user_has_vibe_profile(current_user):
+                best_intent = candidate_rows[0][1]
+                best_prio_diff = abs((candidate.priority or 50) - (current_user.priority or 50))
+                best_score = -1
+                for cand_obj, cand_intent in candidate_rows:
+                    # Never break strict intent priority or pair wildly different priority tiers
+                    if cand_intent != best_intent:
+                        continue
+                    prio_diff = abs((cand_obj.priority or 50) - (current_user.priority or 50))
+                    if prio_diff > best_prio_diff + 15:
+                        continue
+                    comp = compute_vibe_compatibility(current_user, cand_obj)
+                    score = comp["score"] if comp else 0
+                    if score > best_score:
+                        best_score = score
+                        candidate = cand_obj
 
     if candidate is not None:
         # Match found! Establish connection

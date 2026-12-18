@@ -347,13 +347,18 @@ async def perform_search(
     mode_label = get_search_mode_label(active_mode)
 
     if partner and chat_session:
+        from app.services.vibe_matcher import format_match_vibe_card
+
         partner_verified_badge = get_partner_verification_badge(partner)
         current_verified_badge = get_partner_verification_badge(user)
+        user_vibe_card = format_match_vibe_card(user, partner)
+        partner_vibe_card = format_match_vibe_card(partner, user)
 
         user_match_msg = (
             "✨ <b>Partner found!</b> 🎭\n\n"
             f"🎯 Mode: <b>{mode_label}</b>\n"
             f"{partner_verified_badge}"
+            f"{user_vibe_card}"
             "You are now connected anonymously. Say hello! 👾\n\n"
             "⚡ <b>Commands:</b>\n"
             "• /report — Emergency report & block partner\n"
@@ -366,6 +371,7 @@ async def perform_search(
             "✨ <b>Partner found!</b> 🎭\n\n"
             f"🎯 Mode: <b>{partner_mode_label}</b>\n"
             f"{current_verified_badge}"
+            f"{partner_vibe_card}"
             "You are now connected anonymously. Say hello! 👾\n\n"
             "⚡ <b>Commands:</b>\n"
             "• /report — Emergency report & block partner\n"
@@ -625,9 +631,50 @@ async def handle_search(message: Message, bot: Bot, state: FSMContext) -> None:
 @router.callback_query(F.data.startswith("search_mode:"))
 async def handle_search_mode_selected(callback: CallbackQuery, bot: Bot, state: FSMContext) -> None:
     """Handle selection of a search mode from the /search menu."""
+    from app.keyboards.inline import get_vibe_romance_prompt_keyboard
+    from app.services.matcher import SEARCH_MODE_ROMANCE
+    from app.services.vibe_matcher import user_has_vibe_profile
+
     await state.clear()
     mode = callback.data.split(":", 1)[1]
     mode_label = get_search_mode_label(mode)
+
+    # First-time optional 20s Vibe Quiz prompt when selecting 'Looking for romance' without a Vibe Profile
+    if mode == SEARCH_MODE_ROMANCE:
+        async with get_db_session() as session:
+            user = await get_or_create_user(
+                session,
+                user_id=callback.from_user.id,
+                username=callback.from_user.username,
+            )
+            should_prompt_vibe = (
+                bool(user.sex and user.orientation)
+                and user.current_partner_id is None
+                and not user_has_vibe_profile(user)
+                and not bool(getattr(user, "vibe_romance_prompted", False))
+            )
+        if should_prompt_vibe:
+            await callback.answer()
+            prompt_html = (
+                "💘 <b>Optional: Unlock Vibe Match % for Romance!</b> ✨\n"
+                "━━━━━━━━━━━━━━━━━━━━━━━━━━\n"
+                "Take a quick <b>4-question Mini MBTI quiz</b> + pick up to <b>5 interests</b> (~20 seconds) "
+                "to see your compatibility % and shared interests when you match!\n\n"
+                "🔒 <i>100% optional &amp; private — never slows down your wait time, and only shared interests are shown.</i>"
+            )
+            try:
+                await callback.message.edit_text(
+                    prompt_html,
+                    reply_markup=get_vibe_romance_prompt_keyboard(),
+                    parse_mode="HTML",
+                )
+            except TelegramAPIError:
+                await callback.message.answer(
+                    prompt_html,
+                    reply_markup=get_vibe_romance_prompt_keyboard(),
+                    parse_mode="HTML",
+                )
+            return
 
     await callback.answer(f"Searching: {mode_label}")
     try:

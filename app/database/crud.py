@@ -3946,6 +3946,57 @@ async def vote_group_poll(
     return poll, options, counts, total, status
 
 
+async def update_user_vibe_profile(
+    session: AsyncSession,
+    user_id: int,
+    *,
+    mbti_type: Optional[str] = ...,  # type: ignore[assignment]
+    vibe_interests: Optional[List[str]] = ...,  # type: ignore[assignment]
+    show_vibe_on_match: Optional[bool] = None,
+    vibe_romance_prompted: Optional[bool] = None,
+) -> Optional[User]:
+    """Update a user's optional Vibe Profile (Mini MBTI type, interest keys, visibility toggle)."""
+    user = await get_user(session, user_id=user_id)
+    if user is None:
+        return None
+
+    if mbti_type is not ...:
+        clean_mbti = str(mbti_type).strip().upper()[:4] if mbti_type else None
+        user.mbti_type = clean_mbti
+
+    if vibe_interests is not ...:
+        if vibe_interests:
+            clean_tags = [str(t).strip().lower() for t in vibe_interests if str(t).strip()][:5]
+            user.vibe_interests = ",".join(clean_tags) if clean_tags else None
+        else:
+            user.vibe_interests = None
+
+    if show_vibe_on_match is not None:
+        user.show_vibe_on_match = bool(show_vibe_on_match)
+
+    if vibe_romance_prompted is not None:
+        user.vibe_romance_prompted = bool(vibe_romance_prompted)
+
+    await session.commit()
+    await session.refresh(user)
+    return user
+
+
+async def clear_user_vibe_profile(
+    session: AsyncSession,
+    user_id: int,
+) -> Optional[User]:
+    """Erase a user's MBTI and interest tags while preserving other account settings."""
+    user = await get_user(session, user_id=user_id)
+    if user is None:
+        return None
+    user.mbti_type = None
+    user.vibe_interests = None
+    await session.commit()
+    await session.refresh(user)
+    return user
+
+
 
 
 

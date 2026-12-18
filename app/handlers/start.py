@@ -758,6 +758,7 @@ HELP_GUIDE_TEXT = (
     "• /privacy (or /policy, /rules) — Privacy Policy & Community Code of Conduct 📜\n"
     "• /delete_me — Permanently delete your profile and all stored data 🗑️\n\n"
     "⚙️ <b>Settings & Partner Management:</b>\n"
+    "• /vibe — Mini personality quiz (MBTI) &amp; interests for match compatibility ✨\n"
     "• /recent (or /history) — Browse recent partners to rate, change/reset feedback, or report\n"
     "• /blocklist — View and manage blocked partners with pagination\n"
     "• /preferences — Customize partner gender and orientation (mutual matching)\n"

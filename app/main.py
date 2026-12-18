@@ -42,6 +42,7 @@ async def setup_bot_commands(bot: Bot) -> None:
         BotCommand(command="menu", description="Open Main Menu & all features 🏠"),
         BotCommand(command="start", description="Start bot / Profile setup"),
         BotCommand(command="search", description="Search for an anonymous partner"),
+        BotCommand(command="vibe", description="Mini personality quiz & interests ✨"),
         BotCommand(command="groups", description="Browse or create anonymous group chats 👥"),
         BotCommand(command="link", description="Receive anonymous messages & Q&A 🎭"),
         BotCommand(command="post", description="Publish anonymous post to AUA Hub 🌐"),

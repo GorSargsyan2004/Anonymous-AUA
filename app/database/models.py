@@ -138,6 +138,15 @@ class User(Base):
     bot_blocked_at: Mapped[Optional[datetime]] = mapped_column(
         DateTime(timezone=True), nullable=True
     )
+    # Optional Vibe Profile (Mini MBTI + Interests for compatibility matching)
+    mbti_type: Mapped[Optional[str]] = mapped_column(String(4), nullable=True)
+    vibe_interests: Mapped[Optional[str]] = mapped_column(String(256), nullable=True)
+    show_vibe_on_match: Mapped[bool] = mapped_column(
+        Boolean, default=True, nullable=False, server_default=text("true")
+    )
+    vibe_romance_prompted: Mapped[bool] = mapped_column(
+        Boolean, default=False, nullable=False, server_default=text("false")
+    )
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),
         server_default=func.now(),
@@ -154,6 +163,8 @@ class User(Base):
         kwargs.setdefault("is_searching", False)
         kwargs.setdefault("completed_sessions_count", 0)
         kwargs.setdefault("spam_flags_count", 0)
+        kwargs.setdefault("show_vibe_on_match", True)
+        kwargs.setdefault("vibe_romance_prompted", False)
         super().__init__(**kwargs)
 
     def __repr__(self) -> str:
