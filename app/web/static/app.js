@@ -9869,6 +9869,7 @@ function enableAsyncGoogleFonts() {
 }
 
 window.addEventListener("DOMContentLoaded", () => {
+  initSiteTheme();
   enableAsyncGoogleFonts();
   initPwaSupport();
   renderNavbarAuth();
@@ -12083,4 +12084,339 @@ async function deleteActiveGpaCourse() {
   } catch (err) {
     showToast(err.message || "Failed to delete course.", true);
   }
+}
+
+
+/* ==========================================================================
+   Multi-Theme Switcher & Ultra-Optimized Winter Snowfall Engine
+   ========================================================================== */
+const AUAHUB_DEFAULT_THEME = "christmas";
+const AUAHUB_THEME_STORAGE_KEY = "auahub_theme";
+const AUAHUB_THEMES = {
+  christmas: {
+    label: "Winter",
+    fullName: "Christmas & Winter",
+    themeColor: "#050D09",
+    swatch: "#F5C451",
+    snow: true,
+  },
+  midnight: {
+    label: "Midnight",
+    fullName: "Cyber Midnight",
+    themeColor: "#050609",
+    swatch: "#38BDF8",
+    snow: false,
+  },
+};
+
+const winterSnowEngine = {
+  rafId: null,
+  active: false,
+  canvas: null,
+  ctx: null,
+  width: 0,
+  height: 0,
+  dpr: 1,
+  flakes: [],
+  sprites: [],
+  lastFrameTime: 0,
+  resizeTimer: null,
+  listenersAttached: false,
+  motionMedia: null,
+};
+
+function _prefersReducedMotion() {
+  try {
+    return !!(window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches);
+  } catch (_) {
+    return false;
+  }
+}
+
+function _buildSnowSprites() {
+  if (winterSnowEngine.sprites.length > 0) return winterSnowEngine.sprites;
+  const radii = [5, 8, 11];
+  const alphas = [0.62, 0.78, 0.92];
+  winterSnowEngine.sprites = radii.map((r, idx) => {
+    const off = document.createElement("canvas");
+    const dim = r * 2;
+    off.width = dim;
+    off.height = dim;
+    const octx = off.getContext("2d");
+    if (octx) {
+      const grad = octx.createRadialGradient(r, r, 0, r, r, r);
+      grad.addColorStop(0, `rgba(255, 252, 245, ${alphas[idx]})`);
+      grad.addColorStop(0.45, `rgba(240, 249, 255, ${(alphas[idx] * 0.55).toFixed(2)})`);
+      grad.addColorStop(1, "rgba(255, 255, 255, 0)");
+      octx.fillStyle = grad;
+      octx.beginPath();
+      octx.arc(r, r, r, 0, Math.PI * 2);
+      octx.fill();
+    }
+    return off;
+  });
+  return winterSnowEngine.sprites;
+}
+
+function _computeSnowFlakeCount(w, h) {
+  const areaFactor = Math.round((w * h) / 26000);
+  const lowPower =
+    (navigator.hardwareConcurrency && navigator.hardwareConcurrency <= 4) ||
+    (navigator.deviceMemory && navigator.deviceMemory <= 4);
+  const maxCount = w < 640 ? 28 : w < 1024 ? 42 : 58;
+  const minCount = w < 640 ? 18 : 28;
+  let count = Math.max(minCount, Math.min(maxCount, areaFactor));
+  if (lowPower) count = Math.max(16, Math.round(count * 0.72));
+  return count;
+}
+
+function _seedSnowFlakes(count, w, h) {
+  const flakes = new Array(count);
+  for (let i = 0; i < count; i++) {
+    const depth = Math.random(); // 0 = far/small/slow, 1 = near/larger/faster
+    flakes[i] = {
+      x: Math.random() * w,
+      y: Math.random() * h,
+      size: 3.2 + depth * 5.2,
+      vy: 14 + depth * 26, // px/sec
+      vx: -6 + Math.random() * 14,
+      swayAmp: 6 + depth * 12,
+      swayFreq: 0.45 + Math.random() * 0.65,
+      phase: Math.random() * Math.PI * 2,
+      opacity: 0.22 + depth * 0.48,
+      spriteIdx: depth < 0.38 ? 0 : depth < 0.78 ? 1 : 2,
+    };
+  }
+  return flakes;
+}
+
+function _resizeWinterSnowCanvas() {
+  const canvas = winterSnowEngine.canvas;
+  if (!canvas || !winterSnowEngine.active) return;
+  const w = window.innerWidth || document.documentElement.clientWidth || 1024;
+  const h = window.innerHeight || document.documentElement.clientHeight || 768;
+  const dpr = Math.min(window.devicePixelRatio || 1, 1.5);
+  winterSnowEngine.width = w;
+  winterSnowEngine.height = h;
+  winterSnowEngine.dpr = dpr;
+  canvas.width = Math.round(w * dpr);
+  canvas.height = Math.round(h * dpr);
+  const ctx = canvas.getContext("2d", { alpha: true });
+  winterSnowEngine.ctx = ctx;
+  if (ctx) {
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  }
+  const desired = _computeSnowFlakeCount(w, h);
+  if (winterSnowEngine.flakes.length === 0 || Math.abs(winterSnowEngine.flakes.length - desired) > 8) {
+    winterSnowEngine.flakes = _seedSnowFlakes(desired, w, h);
+  } else {
+    for (let i = 0; i < winterSnowEngine.flakes.length; i++) {
+      if (winterSnowEngine.flakes[i].x > w) winterSnowEngine.flakes[i].x = Math.random() * w;
+      if (winterSnowEngine.flakes[i].y > h) winterSnowEngine.flakes[i].y = Math.random() * h;
+    }
+  }
+}
+
+function _tickWinterSnow(now) {
+  if (!winterSnowEngine.active || document.hidden) {
+    winterSnowEngine.rafId = null;
+    return;
+  }
+  winterSnowEngine.rafId = window.requestAnimationFrame(_tickWinterSnow);
+
+  // Cap render rate to ~36 FPS (27.5ms) for silky motion with minimal CPU/GPU draw calls
+  const elapsedMs = now - winterSnowEngine.lastFrameTime;
+  if (elapsedMs < 27.5) return;
+  const dt = Math.min(elapsedMs, 64) * 0.001;
+  winterSnowEngine.lastFrameTime = now;
+
+  const ctx = winterSnowEngine.ctx;
+  if (!ctx) return;
+  const w = winterSnowEngine.width;
+  const h = winterSnowEngine.height;
+  const flakes = winterSnowEngine.flakes;
+  const sprites = winterSnowEngine.sprites;
+  const tSec = now * 0.001;
+
+  ctx.clearRect(0, 0, w, h);
+  for (let i = 0; i < flakes.length; i++) {
+    const f = flakes[i];
+    f.y += f.vy * dt;
+    f.x += (f.vx + Math.sin(tSec * f.swayFreq + f.phase) * f.swayAmp) * dt;
+
+    if (f.y > h + f.size) {
+      f.y = -f.size;
+      f.x = Math.random() * w;
+    } else if (f.x > w + f.size) {
+      f.x = -f.size;
+    } else if (f.x < -f.size) {
+      f.x = w + f.size;
+    }
+
+    ctx.globalAlpha = f.opacity;
+    ctx.drawImage(sprites[f.spriteIdx], f.x - f.size * 0.5, f.y - f.size * 0.5, f.size, f.size);
+  }
+  ctx.globalAlpha = 1;
+}
+
+function _handleSnowVisibilityChange() {
+  if (!winterSnowEngine.active) return;
+  if (document.hidden) {
+    if (winterSnowEngine.rafId) {
+      window.cancelAnimationFrame(winterSnowEngine.rafId);
+      winterSnowEngine.rafId = null;
+    }
+  } else if (!winterSnowEngine.rafId && !_prefersReducedMotion()) {
+    winterSnowEngine.lastFrameTime = performance.now();
+    winterSnowEngine.rafId = window.requestAnimationFrame(_tickWinterSnow);
+  }
+}
+
+function _handleSnowResize() {
+  if (!winterSnowEngine.active) return;
+  clearTimeout(winterSnowEngine.resizeTimer);
+  winterSnowEngine.resizeTimer = setTimeout(() => {
+    _resizeWinterSnowCanvas();
+  }, 200);
+}
+
+function startWinterSnow() {
+  if (_prefersReducedMotion()) {
+    stopWinterSnow();
+    return;
+  }
+  const canvas = document.getElementById("winterSnowCanvas");
+  if (!canvas) return;
+  winterSnowEngine.canvas = canvas;
+  winterSnowEngine.active = true;
+  _buildSnowSprites();
+  _resizeWinterSnowCanvas();
+
+  if (!winterSnowEngine.listenersAttached) {
+    document.addEventListener("visibilitychange", _handleSnowVisibilityChange);
+    window.addEventListener("resize", _handleSnowResize, { passive: true });
+    if (window.matchMedia) {
+      winterSnowEngine.motionMedia = window.matchMedia("(prefers-reduced-motion: reduce)");
+      const onMotionChange = (e) => {
+        if (e.matches) {
+          stopWinterSnow();
+        } else {
+          const current = document.documentElement.getAttribute("data-theme") || AUAHUB_DEFAULT_THEME;
+          if (AUAHUB_THEMES[current] && AUAHUB_THEMES[current].snow) startWinterSnow();
+        }
+      };
+      if (winterSnowEngine.motionMedia.addEventListener) {
+        winterSnowEngine.motionMedia.addEventListener("change", onMotionChange);
+      }
+    }
+    winterSnowEngine.listenersAttached = true;
+  }
+
+  if (!document.hidden && !winterSnowEngine.rafId) {
+    winterSnowEngine.lastFrameTime = performance.now();
+    winterSnowEngine.rafId = window.requestAnimationFrame(_tickWinterSnow);
+  }
+}
+
+function stopWinterSnow() {
+  winterSnowEngine.active = false;
+  if (winterSnowEngine.rafId) {
+    window.cancelAnimationFrame(winterSnowEngine.rafId);
+    winterSnowEngine.rafId = null;
+  }
+  clearTimeout(winterSnowEngine.resizeTimer);
+  if (winterSnowEngine.ctx && winterSnowEngine.width && winterSnowEngine.height) {
+    winterSnowEngine.ctx.clearRect(0, 0, winterSnowEngine.width, winterSnowEngine.height);
+  }
+  if (winterSnowEngine.canvas) {
+    // Release GPU backing buffer when snow theme is not active
+    winterSnowEngine.canvas.width = 0;
+    winterSnowEngine.canvas.height = 0;
+  }
+  winterSnowEngine.flakes = [];
+}
+
+function closeThemeMenu() {
+  const menu = document.getElementById("themeSwitcherMenu");
+  const btn = document.getElementById("themeSwitcherBtn");
+  if (menu) menu.classList.add("hidden");
+  if (btn) btn.setAttribute("aria-expanded", "false");
+}
+
+function toggleThemeMenu(event) {
+  if (event) event.stopPropagation();
+  const menu = document.getElementById("themeSwitcherMenu");
+  const btn = document.getElementById("themeSwitcherBtn");
+  if (!menu || !btn) return;
+  const opening = menu.classList.contains("hidden");
+  if (opening) {
+    menu.classList.remove("hidden");
+    btn.setAttribute("aria-expanded", "true");
+  } else {
+    closeThemeMenu();
+  }
+}
+
+function setSiteTheme(themeId, options = {}) {
+  const persist = options.persist !== false;
+  const resolved = AUAHUB_THEMES[themeId] ? themeId : AUAHUB_DEFAULT_THEME;
+  const meta = AUAHUB_THEMES[resolved];
+
+  document.documentElement.setAttribute("data-theme", resolved);
+
+  const metaColor = document.getElementById("metaThemeColor") || document.querySelector('meta[name="theme-color"]');
+  if (metaColor) {
+    metaColor.setAttribute("content", meta.themeColor);
+  }
+
+  const labelEl = document.getElementById("themeSwitcherLabel");
+  if (labelEl) labelEl.textContent = meta.label;
+
+  const swatchEl = document.getElementById("themeSwitcherSwatch");
+  if (swatchEl) swatchEl.style.background = meta.swatch;
+
+  document.querySelectorAll(".theme-option-btn[data-theme-option]").forEach((btn) => {
+    const isSelected = btn.getAttribute("data-theme-option") === resolved;
+    btn.classList.toggle("active", isSelected);
+    btn.setAttribute("aria-checked", isSelected ? "true" : "false");
+  });
+
+  if (persist) {
+    try {
+      localStorage.setItem(AUAHUB_THEME_STORAGE_KEY, resolved);
+    } catch (_) {}
+  }
+
+  if (meta.snow) {
+    startWinterSnow();
+  } else {
+    stopWinterSnow();
+  }
+
+  closeThemeMenu();
+}
+
+function initSiteTheme() {
+  let theme = AUAHUB_DEFAULT_THEME;
+  try {
+    const saved = localStorage.getItem(AUAHUB_THEME_STORAGE_KEY);
+    if (saved && AUAHUB_THEMES[saved]) {
+      theme = saved;
+    }
+  } catch (_) {}
+
+  setSiteTheme(theme, { persist: false });
+
+  document.addEventListener("click", (e) => {
+    const wrap = document.getElementById("themeSwitcherWrap");
+    if (wrap && !wrap.contains(e.target)) {
+      closeThemeMenu();
+    }
+  });
+
+  document.addEventListener("keydown", (e) => {
+    if (e.key === "Escape") {
+      closeThemeMenu();
+    }
+  });
 }

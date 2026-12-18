@@ -1,10 +1,23 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="en" data-theme="christmas">
 
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
-  <meta name="theme-color" content="#050609" />
+  <meta id="metaThemeColor" name="theme-color" content="#050D09" />
+  <script>
+    (function () {
+      var VALID = { christmas: "#050D09", midnight: "#050609" };
+      var theme = "christmas";
+      try {
+        var saved = localStorage.getItem("auahub_theme");
+        if (saved && VALID[saved]) theme = saved;
+      } catch (e) {}
+      document.documentElement.setAttribute("data-theme", theme);
+      var meta = document.getElementById("metaThemeColor");
+      if (meta) meta.setAttribute("content", VALID[theme]);
+    })();
+  </script>
   <meta name="mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
@@ -25,17 +38,19 @@
   <link rel="icon" type="image/png" sizes="32x32" href="/static/favicon-32x32.png?v=20261113_1" />
   <link rel="icon" type="image/png" sizes="192x192" href="/static/favicon-192x192.png?v=20261113_1" />
   <link rel="shortcut icon" href="/favicon.ico?v=20261113_1" />
-  <link rel="stylesheet" href="/static/styles.css?v=20261216_1" />
+  <link rel="stylesheet" href="/static/styles.css?v=20261218_1" />
 </head>
 
 <body>
-  <!-- Ambient Obsidian & Dark-Blue / Light-Blue Illuminations + Blurry AUA Watermark -->
+  <!-- Ambient Background Illuminations + Blurry AUA Watermark -->
   <div class="ambient-canvas">
     <div class="ambient-orb orb-1"></div>
     <div class="ambient-orb orb-2"></div>
     <div class="ambient-orb orb-3"></div>
     <div class="ambient-aua-watermark">AUA</div>
   </div>
+  <!-- Lightweight Winter Snowfall Canvas (Active Only in Christmas Theme) -->
+  <canvas id="winterSnowCanvas" class="winter-snow-canvas" aria-hidden="true"></canvas>
 
   <div class="app-shell">
     <!-- Top Glassmorphic Navigation Bar -->
@@ -43,7 +58,15 @@
       <div class="brand-cluster" onclick="switchView('home')" title="AUA Hub Home">
         <div class="brand-shimmer-fx"></div>
         <span class="brand-dot"></span>
-        <div class="brand-title">AUA <span class="hub-glow">Hub</span></div>
+        <div class="brand-title">
+          <svg class="brand-santa-hat" viewBox="0 0 32 28" fill="none" aria-hidden="true">
+            <path d="M5 19 C8 7, 17 3, 26 9 C22 10, 20 14, 21 19 Z" fill="#E11D48" />
+            <path d="M7 18 C10 9, 16 6, 22 9" stroke="#FB7185" stroke-width="1.3" stroke-linecap="round" opacity="0.65" />
+            <rect x="3" y="17.5" width="20" height="5" rx="2.5" fill="#F8FAFC" />
+            <circle cx="27" cy="10" r="3" fill="#F8FAFC" />
+          </svg>
+          AUA <span class="hub-glow">Hub</span>
+        </div>
       </div>
 
       <nav class="nav-tabs" aria-label="Main Navigation">
@@ -75,9 +98,78 @@
         </button>
       </nav>
 
-      <div id="navbarAuthArea" class="auth-bar">
-        <button class="btn-glass" onclick="openAuthModal('login')">Sign In</button>
-        <button class="btn-illuminated" onclick="openAuthModal('register')">Register</button>
+      <div class="navbar-right-controls">
+        <div id="themeSwitcherWrap" class="theme-switcher-wrap">
+          <button type="button" id="themeSwitcherBtn" class="theme-switcher-btn" onclick="toggleThemeMenu(event)"
+            aria-haspopup="true" aria-expanded="false" aria-label="Switch site theme" title="Switch Theme">
+            <span id="themeSwitcherSwatch" class="theme-switcher-swatch"></span>
+            <span id="themeSwitcherLabel" class="theme-switcher-label">Winter</span>
+            <span class="theme-switcher-caret" aria-hidden="true">▾</span>
+          </button>
+          <div id="themeSwitcherMenu" class="theme-switcher-menu hidden" role="menu" aria-label="Theme Options">
+            <div class="theme-switcher-menu-title">Theme</div>
+            <button type="button" class="theme-option-btn" data-theme-option="christmas" role="menuitemradio"
+              aria-checked="true" onclick="setSiteTheme('christmas')">
+              <span class="theme-option-left">
+                <span class="theme-option-dots" aria-hidden="true">
+                  <span class="theme-option-dot" style="background:#0F3D29;"></span>
+                  <span class="theme-option-dot" style="background:#F5C451;"></span>
+                  <span class="theme-option-dot" style="background:#E11D48;"></span>
+                </span>
+                <span class="theme-option-meta">
+                  <span class="theme-option-name">Christmas &amp; Winter</span>
+                  <span class="theme-option-sub">Evergreen, warm gold &amp; snow</span>
+                </span>
+              </span>
+              <span class="theme-option-check" aria-hidden="true">✓</span>
+            </button>
+            <button type="button" class="theme-option-btn" data-theme-option="midnight" role="menuitemradio"
+              aria-checked="false" onclick="setSiteTheme('midnight')">
+              <span class="theme-option-left">
+                <span class="theme-option-dots" aria-hidden="true">
+                  <span class="theme-option-dot" style="background:#0A192F;"></span>
+                  <span class="theme-option-dot" style="background:#38BDF8;"></span>
+                  <span class="theme-option-dot" style="background:#0284C7;"></span>
+                </span>
+                <span class="theme-option-meta">
+                  <span class="theme-option-name">Cyber Midnight</span>
+                  <span class="theme-option-sub">Classic obsidian &amp; ice blue</span>
+                </span>
+              </span>
+              <span class="theme-option-check" aria-hidden="true">✓</span>
+            </button>
+          </div>
+        </div>
+
+        <div id="navbarAuthArea" class="auth-bar">
+          <button class="btn-glass" onclick="openAuthModal('login')">Sign In</button>
+          <button class="btn-illuminated" onclick="openAuthModal('register')">Register</button>
+        </div>
+      </div>
+
+      <!-- Subtle Christmas Fairy Lights Draped Along Navbar Edge (Active Only in Christmas Theme) -->
+      <div class="christmas-lights-bar" aria-hidden="true">
+        <svg viewBox="0 0 1200 20" preserveAspectRatio="xMidYMin slice" fill="none">
+          <path
+            d="M0 3 Q75 11 150 4 T300 4 T450 4 T600 4 T750 4 T900 4 T1050 4 T1200 3"
+            stroke="rgba(245, 196, 81, 0.28)" stroke-width="1.15" />
+          <g class="xmas-bulb"><circle cx="40" cy="7.5" r="2.7" fill="#FDE68A" /><circle cx="40" cy="7.5" r="6" fill="rgba(253,230,138,0.22)" /></g>
+          <g class="xmas-bulb xmas-bulb-b"><circle cx="110" cy="8.5" r="2.6" fill="#FB7185" /><circle cx="110" cy="8.5" r="6" fill="rgba(251,113,133,0.22)" /></g>
+          <g class="xmas-bulb xmas-bulb-c"><circle cx="190" cy="7.5" r="2.6" fill="#34D399" /><circle cx="190" cy="7.5" r="6" fill="rgba(52,211,153,0.20)" /></g>
+          <g class="xmas-bulb xmas-bulb-d"><circle cx="265" cy="7.5" r="2.6" fill="#FDE68A" /><circle cx="265" cy="7.5" r="6" fill="rgba(253,230,138,0.22)" /></g>
+          <g class="xmas-bulb"><circle cx="345" cy="8" r="2.6" fill="#BAE6FD" /><circle cx="345" cy="8" r="6" fill="rgba(186,230,253,0.20)" /></g>
+          <g class="xmas-bulb xmas-bulb-b"><circle cx="420" cy="7.5" r="2.6" fill="#FB7185" /><circle cx="420" cy="7.5" r="6" fill="rgba(251,113,133,0.22)" /></g>
+          <g class="xmas-bulb xmas-bulb-c"><circle cx="495" cy="8" r="2.7" fill="#FDE68A" /><circle cx="495" cy="8" r="6" fill="rgba(253,230,138,0.22)" /></g>
+          <g class="xmas-bulb xmas-bulb-d"><circle cx="570" cy="7.5" r="2.6" fill="#34D399" /><circle cx="570" cy="7.5" r="6" fill="rgba(52,211,153,0.20)" /></g>
+          <g class="xmas-bulb"><circle cx="645" cy="8" r="2.6" fill="#FB7185" /><circle cx="645" cy="8" r="6" fill="rgba(251,113,133,0.22)" /></g>
+          <g class="xmas-bulb xmas-bulb-b"><circle cx="720" cy="7.5" r="2.7" fill="#FDE68A" /><circle cx="720" cy="7.5" r="6" fill="rgba(253,230,138,0.22)" /></g>
+          <g class="xmas-bulb xmas-bulb-c"><circle cx="795" cy="8" r="2.6" fill="#BAE6FD" /><circle cx="795" cy="8" r="6" fill="rgba(186,230,253,0.20)" /></g>
+          <g class="xmas-bulb xmas-bulb-d"><circle cx="870" cy="7.5" r="2.6" fill="#34D399" /><circle cx="870" cy="7.5" r="6" fill="rgba(52,211,153,0.20)" /></g>
+          <g class="xmas-bulb"><circle cx="945" cy="8" r="2.7" fill="#FDE68A" /><circle cx="945" cy="8" r="6" fill="rgba(253,230,138,0.22)" /></g>
+          <g class="xmas-bulb xmas-bulb-b"><circle cx="1020" cy="7.5" r="2.6" fill="#FB7185" /><circle cx="1020" cy="7.5" r="6" fill="rgba(251,113,133,0.22)" /></g>
+          <g class="xmas-bulb xmas-bulb-c"><circle cx="1095" cy="8" r="2.6" fill="#34D399" /><circle cx="1095" cy="8" r="6" fill="rgba(52,211,153,0.20)" /></g>
+          <g class="xmas-bulb xmas-bulb-d"><circle cx="1160" cy="7.5" r="2.7" fill="#FDE68A" /><circle cx="1160" cy="7.5" r="6" fill="rgba(253,230,138,0.22)" /></g>
+        </svg>
       </div>
     </header>
 
@@ -1991,7 +2083,7 @@
     </div>
   </div>
 
-  <script src="/static/app.js?v=20261216_1"></script>
+  <script src="/static/app.js?v=20261218_1"></script>
 </body>
 
 </html>
