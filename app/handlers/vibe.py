@@ -25,8 +25,9 @@ from app.keyboards.inline import (
 from app.services.vibe_matcher import (
     MAX_VIBE_INTERESTS,
     MBTI_ARCHETYPES,
-    MINI_MBTI_QUESTIONS,
     VIBE_INTEREST_MAP,
+    evaluate_vibe_quiz_progress,
+    format_vibe_quiz_breakdown_html,
     normalize_mbti,
     parse_vibe_interests,
     user_has_vibe_profile,
@@ -97,14 +98,27 @@ async def build_vibe_hub_view(
     return text, kb
 
 
-def _build_quiz_step_text(step_index: int) -> str:
-    q = MINI_MBTI_QUESTIONS[step_index]
+def _build_quiz_step_text(answers: str) -> str:
+    prog = evaluate_vibe_quiz_progress(answers)
+    q = prog["question"]
+    if prog["is_tiebreaker"]:
+        step_header = (
+            f"⚖️ <b>Adaptive Tie-Breaker ({prog['tie_num']}/{prog['tie_total']}) — {html.escape(q['title'])}</b>"
+        )
+        hint = "<i>You scored evenly on this trait — pick whichever side fits you closer:</i>"
+    else:
+        step_header = (
+            f"🧠 <b>Question {prog['step_num']}/{prog['total_core']} — {html.escape(q['title'])}</b>"
+        )
+        hint = "<i>Pick how strongly you lean toward A or B:</i>"
+
     return (
-        "🧠 <b>Mini Personality Quiz</b> ✨\n"
+        f"{step_header}\n"
         "━━━━━━━━━━━━━━━━━━━━━━━━━━\n"
-        f"<b>{html.escape(q['title'])}</b>\n\n"
         f"{html.escape(q['question'])}\n\n"
-        "<i>Tap the option that feels more like you:</i>"
+        f"🔵 <b>A:</b> {html.escape(q['pole_a_text'])}\n"
+        f"🟠 <b>B:</b> {html.escape(q['pole_b_text'])}\n\n"
+        f"{hint}"
     )
 
 
@@ -156,34 +170,34 @@ async def handle_vibe_hub_callback(callback: CallbackQuery) -> None:
 
 
 # ==============================================================================
-# Stateless 4-Question Mini MBTI Quiz (vibe:q:<step>:<letters>:<rom_flag>)
+# Stateless 8-Question Adaptive Mini MBTI Quiz (vibe:q:<answers>:<rom_flag>)
 # ==============================================================================
 
 @router.callback_query(F.data.startswith("vibe:q:"))
 async def handle_vibe_quiz_step(callback: CallbackQuery) -> None:
-    """Advance through the 4-question Mini MBTI quiz without using FSM state."""
+    """Advance through the 8-question adaptive personality quiz (plus tie-breakers if needed) statelessly."""
     parts = callback.data.split(":")
-    try:
-        step_index = int(parts[2])
-    except (IndexError, ValueError):
-        await callback.answer("Invalid quiz step.", show_alert=True)
-        return
-    collected = parts[3].strip().upper() if len(parts) > 3 else ""
-    from_romance = len(parts) > 4 and parts[4] == "1"
+    # Support current format vibe:q:<answers>:<rom_flag> (and restart from scratch if legacy 5-part button tapped)
+    if len(parts) >= 5:
+        answers = ""
+        from_romance = parts[4] == "1"
+    else:
+        answers = parts[2].strip() if len(parts) > 2 else ""
+        from_romance = len(parts) > 3 and parts[3] == "1"
 
-    if step_index < len(MINI_MBTI_QUESTIONS):
-        text = _build_quiz_step_text(step_index)
+    prog = evaluate_vibe_quiz_progress(answers)
+    if not prog["done"]:
+        text = _build_quiz_step_text(answers)
         kb = get_vibe_quiz_question_keyboard(
-            step_index=step_index,
-            collected_letters=collected,
+            answers=answers,
             from_romance=from_romance,
         )
         await _edit_or_send(callback, text, reply_markup=kb)
         await callback.answer()
         return
 
-    # Quiz finished (4 letters collected)! Validate & persist MBTI
-    mbti = normalize_mbti(collected)
+    # Quiz finished! Persist MBTI & show % breakdown
+    mbti = normalize_mbti(prog["mbti"])
     if not mbti:
         await callback.answer("Could not compute personality type. Please try again!", show_alert=True)
         return
@@ -199,12 +213,18 @@ async def handle_vibe_quiz_step(callback: CallbackQuery) -> None:
             vibe_romance_prompted=True if from_romance else None,
         )
         selected_ints = parse_vibe_interests(getattr(user, "vibe_interests", None))
+        show_on_match = getattr(user, "show_vibe_on_match", True)
+        if show_on_match is None:
+            show_on_match = True
 
     arch = MBTI_ARCHETYPES.get(mbti, "")
-    # If they haven't picked interests yet, smoothly guide them straight into the 1-tap Interests Picker!
+    bars_html = format_vibe_quiz_breakdown_html(prog["breakdown"])
+
     if not selected_ints:
         text = (
-            f"🎉 <b>You got: <code>{mbti}</code> — {html.escape(arch)}!</b>\n"
+            f"🎉 <b>Your Personality Result: <code>{mbti}</code> — {html.escape(arch)}!</b>\n"
+            "━━━━━━━━━━━━━━━━━━━━━━━━━━\n"
+            f"{bars_html}\n"
             "━━━━━━━━━━━━━━━━━━━━━━━━━━\n"
             f"Now pick up to <b>{MAX_VIBE_INTERESTS} interests</b> (takes 5 seconds) so we can highlight shared topics on match:"
         )
@@ -213,11 +233,23 @@ async def handle_vibe_quiz_step(callback: CallbackQuery) -> None:
         await callback.answer(f"Saved {mbti} — {arch}!")
         return
 
-    async with get_db_session() as session:
-        hub_text, hub_kb = await build_vibe_hub_view(
-            session, user_id=user_id, username=username, from_romance=from_romance
-        )
-    await _edit_or_send(callback, hub_text, reply_markup=hub_kb)
+    int_labels = [f"{VIBE_INTEREST_MAP[k]['emoji']} {VIBE_INTEREST_MAP[k]['label']}" for k in selected_ints]
+    result_text = (
+        f"🎉 <b>Updated Personality Result: <code>{mbti}</code> — {html.escape(arch)}!</b>\n"
+        "━━━━━━━━━━━━━━━━━━━━━━━━━━\n"
+        f"{bars_html}\n"
+        "━━━━━━━━━━━━━━━━━━━━━━━━━━\n"
+        f"🎯 <b>Your Interests ({len(selected_ints)}/{MAX_VIBE_INTERESTS}):</b> {', '.join(int_labels)}\n\n"
+        "🔒 <i>Only compatibility % and shared interests are shown on match.</i>"
+    )
+    hub_kb = get_vibe_hub_keyboard(
+        has_mbti=True,
+        interests_count=len(selected_ints),
+        show_on_match=show_on_match,
+        has_any_vibe=True,
+        from_romance=from_romance,
+    )
+    await _edit_or_send(callback, result_text, reply_markup=hub_kb)
     await callback.answer(f"Saved {mbti} — {arch}!")
 
 
@@ -398,13 +430,13 @@ async def handle_vibe_clear(callback: CallbackQuery) -> None:
 
 @router.callback_query(F.data == "vibe_rom_start")
 async def handle_vibe_romance_start(callback: CallbackQuery) -> None:
-    """Start the 15s Mini MBTI Quiz from the optional 'Looking for romance' prompt."""
+    """Start the 8-question Personality Quiz from the optional 'Looking for romance' prompt."""
     async with get_db_session() as session:
         await get_or_create_user(session, user_id=callback.from_user.id, username=callback.from_user.username)
         await update_user_vibe_profile(session, user_id=callback.from_user.id, vibe_romance_prompted=True)
 
-    text = _build_quiz_step_text(0)
-    kb = get_vibe_quiz_question_keyboard(step_index=0, collected_letters="", from_romance=True)
+    text = _build_quiz_step_text("")
+    kb = get_vibe_quiz_question_keyboard(answers="", from_romance=True)
     await _edit_or_send(callback, text, reply_markup=kb)
     await callback.answer()
 

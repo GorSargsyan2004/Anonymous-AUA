@@ -28,45 +28,247 @@ MBTI_ARCHETYPES: Dict[str, str] = {
 
 MBTI_ORDERED_LIST: List[str] = list(MBTI_ARCHETYPES.keys())
 
-# 4 fast, campus-relatable questions (1 per MBTI axis: E/I, S/N, T/F, J/P)
+# 8 practical, OEJTS-grounded core questions (2 distinct contexts per MBTI axis)
+# Positive score (+2 / +1) = pole_a (E, S, T, J); Negative score (-1 / -2) = pole_b (I, N, F, P)
 MINI_MBTI_QUESTIONS = [
+    # Axis 0: E (+) vs I (-)
     {
         "axis": "EI",
-        "title": "Step 1/4 — Social Battery ⚡",
-        "question": "It's Friday evening after a long week of AUA classes. How do you recharge?",
-        "options": [
-            ("E", "🎉 Hang out with people, cafés, or campus events"),
-            ("I", "🎧 Quiet time alone, music, or chilling at home"),
-        ],
+        "pole_a": "E",
+        "pole_b": "I",
+        "title": "Social Battery ⚡",
+        "question": "After spending 3 hours at a loud party or packed campus event, how do you actually feel?",
+        "pole_a_text": "Fired up — I still want to keep hanging out",
+        "pole_b_text": "Drained — I desperately need quiet alone time",
+    },
+    {
+        "axis": "EI",
+        "pole_a": "E",
+        "pole_b": "I",
+        "title": "In a New Group 🗣️",
+        "question": "When you join a table of people you barely know, what's your natural role?",
+        "pole_a_text": "Jump in, talk first, and carry the energy",
+        "pole_b_text": "Observe, listen first, and speak when I have something real to say",
+    },
+    # Axis 1: S (+) vs N (-)
+    {
+        "axis": "SN",
+        "pole_a": "S",
+        "pole_b": "N",
+        "title": "How You Learn & Explain 💡",
+        "question": "When someone explains a new idea or project to you, what do you want first?",
+        "pole_a_text": "Concrete examples, exact steps, and what's proven to work",
+        "pole_b_text": "The big picture, underlying concept, and what it could become",
     },
     {
         "axis": "SN",
-        "title": "Step 2/4 — Favorite Conversations 💭",
-        "question": "What kind of late-night chat pulls you in the fastest?",
-        "options": [
-            ("S", "🌍 Real-life stories, campus drama & practical stuff"),
-            ("N", "🌌 Random theories, big ideas & wild 'what ifs'"),
-        ],
+        "pole_a": "S",
+        "pole_b": "N",
+        "title": "Where Your Mind Goes 🔭",
+        "question": "What grabs your attention more in everyday life?",
+        "pole_a_text": "What's happening right now — real details, practical facts, lived experience",
+        "pole_b_text": "Hidden patterns, future possibilities, and 'what if' scenarios",
+    },
+    # Axis 2: T (+) vs F (-)
+    {
+        "axis": "TF",
+        "pole_a": "T",
+        "pole_b": "F",
+        "title": "Hard Truth vs. Harmony ⚖️",
+        "question": "A close friend asks for honest feedback on something they worked hard on, but it's honestly not good. What do you do?",
+        "pole_a_text": "Be direct and honest — sugarcoating won't help them improve",
+        "pole_b_text": "Soften it carefully — protecting their confidence and feelings matters more",
     },
     {
         "axis": "TF",
-        "title": "Step 3/4 — How You Decide 🧭",
-        "question": "A close friend is stressing over a tough choice. What's your first instinct?",
-        "options": [
-            ("T", "🧠 Break it down logically & help solve the problem"),
-            ("F", "💛 Listen first, validate their feelings & support them"),
-        ],
+        "pole_a": "T",
+        "pole_b": "F",
+        "title": "What Bothers You More 🧭",
+        "question": "In an argument or tough choice, which bothers you more?",
+        "pole_a_text": "Someone being illogical, inconsistent, or unfair",
+        "pole_b_text": "Someone being cold, harsh, or hurting people's feelings",
+    },
+    # Axis 3: J (+) vs P (-)
+    {
+        "axis": "JP",
+        "pole_a": "J",
+        "pole_b": "P",
+        "title": "Plans & Commitment 📅",
+        "question": "You and friends are planning a weekend trip or hangout. What feels better?",
+        "pole_a_text": "Locking down the time, place, and plan early so it's settled",
+        "pole_b_text": "Keeping options open and deciding spontaneously based on the vibe",
     },
     {
         "axis": "JP",
-        "title": "Step 4/4 — Deadline Energy 📅",
-        "question": "You have a big assignment due on Sunday at 11:59 PM. Be honest:",
-        "options": [
-            ("J", "✅ Plan ahead and finish early so I can relax"),
-            ("P", "🔥 Pure last-minute adrenaline rush on Sunday night"),
-        ],
+        "pole_a": "J",
+        "pole_b": "P",
+        "title": "Deadlines & Work Style 🎯",
+        "question": "How do you naturally handle university assignments and tasks?",
+        "pole_a_text": "Make checklists, pace myself, and finish ahead of the deadline",
+        "pole_b_text": "Work in unpredictable bursts and do my best work under deadline pressure",
     },
 ]
+
+# Adaptive tie-breaker questions (asked ONLY if an axis sums to exact 0 after the 2 core questions)
+MINI_MBTI_TIEBREAKERS: Dict[str, dict] = {
+    "EI": {
+        "axis": "EI",
+        "pole_a": "E",
+        "pole_b": "I",
+        "title": "Tie-Breaker — Recharge Mode 🔋",
+        "question": "You have an unexpected completely free day with zero plans. Which sounds better right now?",
+        "pole_a_text": "Text friends immediately — I get bored spending a whole day alone",
+        "pole_b_text": "Keep it to myself — uninterrupted solo time is rare gold",
+    },
+    "SN": {
+        "axis": "SN",
+        "pole_a": "S",
+        "pole_b": "N",
+        "title": "Tie-Breaker — Trusting Your Compass 🧠",
+        "question": "When facing a brand-new situation with no instructions, what do you trust more?",
+        "pole_a_text": "Past experience and what I can directly see and verify",
+        "pole_b_text": "My gut hunch, abstract connections, and reading between the lines",
+    },
+    "TF": {
+        "axis": "TF",
+        "pole_a": "T",
+        "pole_b": "F",
+        "title": "Tie-Breaker — Core Motivation 💛",
+        "question": "If you had to pick just one, which compliment hits deeper for you?",
+        "pole_a_text": "'You're super sharp, capable, and always make the smartest call'",
+        "pole_b_text": "'You're genuinely warm, empathetic, and make people feel understood'",
+    },
+    "JP": {
+        "axis": "JP",
+        "pole_a": "J",
+        "pole_b": "P",
+        "title": "Tie-Breaker — Closure vs. Freedom 🗂️",
+        "question": "Which description fits your daily space & habits closer?",
+        "pole_a_text": "I feel calmer once things are decided, tidy, and checked off a list",
+        "pole_b_text": "Rigid routines feel suffocating — I thrive in flexible, organized chaos",
+    },
+}
+
+# Stateless encoding for 4-level strength answers on core questions:
+# '3' = Definitely A (+2), '2' = Mostly A (+1), '1' = Mostly B (-1), '0' = Definitely B (-2)
+_CORE_ANSWER_SCORES: Dict[str, int] = {
+    "3": 2,
+    "2": 1,
+    "1": -1,
+    "0": -2,
+}
+_AXIS_ORDER = ("EI", "SN", "TF", "JP")
+_AXIS_POLES = {
+    "EI": ("E", "I"),
+    "SN": ("S", "N"),
+    "TF": ("T", "F"),
+    "JP": ("J", "P"),
+}
+
+
+def _score_to_percent(abs_score: int) -> int:
+    """Convert absolute axis magnitude (1..4) into a clean 58%..94% tilt indicator."""
+    if abs_score >= 4:
+        return 94
+    if abs_score == 3:
+        return 83
+    if abs_score == 2:
+        return 72
+    return 58
+
+
+def evaluate_vibe_quiz_progress(answers: str) -> dict:
+    """Statelessly evaluate quiz progress from encoded `answers` string.
+
+    Format:
+    - First 8 chars: '3' (+2), '2' (+1), '1' (-1), '0' (-2) for the 8 core questions.
+    - Optional trailing chars: 'a' (+1) or 'b' (-1) for each tied axis (in EI, SN, TF, JP order).
+    """
+    clean = (answers or "").strip()
+    n_core = len(MINI_MBTI_QUESTIONS)
+
+    if len(clean) < n_core:
+        q = MINI_MBTI_QUESTIONS[len(clean)]
+        return {
+            "done": False,
+            "is_tiebreaker": False,
+            "step_index": len(clean),
+            "step_num": len(clean) + 1,
+            "total_core": n_core,
+            "question": q,
+            "answers": clean,
+        }
+
+    core_part = clean[:n_core]
+    tie_part = clean[n_core:]
+
+    axis_scores: Dict[str, int] = {ax: 0 for ax in _AXIS_ORDER}
+    for idx, ch in enumerate(core_part):
+        ax = MINI_MBTI_QUESTIONS[idx]["axis"]
+        axis_scores[ax] += _CORE_ANSWER_SCORES.get(ch, 0)
+
+    tied_axes = [ax for ax in _AXIS_ORDER if axis_scores[ax] == 0]
+
+    # Apply any already-answered tie-breakers
+    for tie_idx, ch in enumerate(tie_part):
+        if tie_idx < len(tied_axes):
+            ax = tied_axes[tie_idx]
+            axis_scores[ax] += 1 if ch.lower() == "a" else -1
+
+    # Check if there is still an unresolved tie-breaker to ask
+    if len(tie_part) < len(tied_axes):
+        next_ax = tied_axes[len(tie_part)]
+        return {
+            "done": False,
+            "is_tiebreaker": True,
+            "axis": next_ax,
+            "tie_num": len(tie_part) + 1,
+            "tie_total": len(tied_axes),
+            "question": MINI_MBTI_TIEBREAKERS[next_ax],
+            "answers": clean,
+        }
+
+    # All 4 axes resolved! Build final 4-letter MBTI + % breakdown
+    letters: List[str] = []
+    breakdown: List[dict] = []
+    for ax in _AXIS_ORDER:
+        pole_a, pole_b = _AXIS_POLES[ax]
+        sc = axis_scores[ax]
+        winner = pole_a if sc >= 0 else pole_b
+        loser = pole_b if sc >= 0 else pole_a
+        pct = _score_to_percent(abs(sc))
+        letters.append(winner)
+        breakdown.append(
+            {
+                "axis": ax,
+                "winner": winner,
+                "loser": loser,
+                "percent": pct,
+                "raw_score": sc,
+            }
+        )
+
+    mbti = "".join(letters)
+    return {
+        "done": True,
+        "mbti": mbti,
+        "archetype": MBTI_ARCHETYPES.get(mbti, ""),
+        "breakdown": breakdown,
+    }
+
+
+def format_vibe_quiz_breakdown_html(breakdown: List[dict]) -> str:
+    """Format a compact 4-axis percentage bar summary for the quiz result card."""
+    lines = []
+    bar_width = 8
+    for item in breakdown:
+        pct = int(item["percent"])
+        filled = max(4, min(bar_width, int(round((pct / 100.0) * bar_width))))
+        bar = "▓" * filled + "░" * (bar_width - filled)
+        lines.append(
+            f"• <b>{item['winner']}</b> {pct}% <code>{bar}</code> {item['loser']}"
+        )
+    return "\n".join(lines)
 
 # 12 clean interest tags with tailored match conversation starters
 VIBE_INTERESTS = [

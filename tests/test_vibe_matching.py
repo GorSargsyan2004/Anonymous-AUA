@@ -88,10 +88,30 @@ class TestVibeProfileAndMatching(unittest.IsolatedAsyncioTestCase):
         await handle_vibe_command(msg)
         self.assertIn("My Vibe Profile", msg.answer.call_args[0][0])
 
-        # Step through 4 quiz questions -> ENFP
-        for step, letters in [(0, ""), (1, "E"), (2, "EN"), (3, "ENF"), (4, "ENFP")]:
-            cb = _cb(f"vibe:q:{step}:{letters}:0")
-            await handle_vibe_quiz_step(cb)
+        # 8-question adaptive quiz with weighted strengths:
+        # EI: '3' (+2) + '1' (-1) = +1 -> E (58%)
+        # SN: '0' (-2) + '1' (-1) = -3 -> N (83%)
+        # TF: '0' (-2) + '0' (-2) = -4 -> F (94%)
+        # JP: '2' (+1) + '1' (-1) = 0  -> EXACT TIE! Should trigger JP tie-breaker!
+        base_8 = "31010021"
+        cb_q8 = _cb(f"vibe:q:{base_8}:0")
+        await handle_vibe_quiz_step(cb_q8)
+        tie_text = cb_q8.message.edit_text.call_args[0][0]
+        tie_cbs = _collect_callbacks(cb_q8.message.edit_text.call_args.kwargs["reply_markup"])
+        self.assertIn("Adaptive Tie-Breaker", tie_text)
+        self.assertIn(f"vibe:q:{base_8}b:0", tie_cbs)
+        # Verify Previous Question button slices back cleanly and all callback_data stay well under 64 bytes
+        self.assertIn(f"vibe:q:{base_8[:-1]}:0", tie_cbs)
+        for c in tie_cbs:
+            self.assertLessEqual(len(c.encode("utf-8")), 64)
+
+        # Answering 'b' on JP tie-breaker resolves JP -> P, giving ENFP + % bars!
+        cb_final = _cb(f"vibe:q:{base_8}b:0")
+        await handle_vibe_quiz_step(cb_final)
+        final_text = cb_final.message.edit_text.call_args[0][0]
+        self.assertIn("ENFP", final_text)
+        self.assertIn("94%", final_text)
+        self.assertIn("83%", final_text)
 
         async with get_db_session() as session:
             u = await get_user(session, uid)

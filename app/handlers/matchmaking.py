@@ -658,7 +658,7 @@ async def handle_search_mode_selected(callback: CallbackQuery, bot: Bot, state: 
             prompt_html = (
                 "💘 <b>Optional: Unlock Vibe Match % for Romance!</b> ✨\n"
                 "━━━━━━━━━━━━━━━━━━━━━━━━━━\n"
-                "Take a quick <b>4-question Mini MBTI quiz</b> + pick up to <b>5 interests</b> (~20 seconds) "
+                "Take a quick <b>8-question Personality Quiz</b> + pick up to <b>5 interests</b> (~30 seconds) "
                 "to see your compatibility % and shared interests when you match!\n\n"
                 "🔒 <i>100% optional &amp; private — never slows down your wait time, and only shared interests are shown.</i>"
             )
