@@ -208,9 +208,9 @@ body {
 .app-shell {
   position: relative;
   z-index: 1;
-  max-width: 1320px;
+  max-width: 1440px;
   margin: 0 auto;
-  padding: 18px 22px 64px;
+  padding: 18px 20px 64px;
   display: flex;
   flex-direction: column;
   gap: 24px;
@@ -265,8 +265,8 @@ a,
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 12px;
-  padding: 12px 18px;
+  gap: 8px;
+  padding: 11px 14px;
   position: sticky;
   top: 14px;
   z-index: 50;
@@ -884,16 +884,25 @@ a,
   text-shadow: 0 0 12px rgba(var(--accent-rgb), 0.8);
 }
 
-/* Navigation Pills */
+/* Navigation Pills + Desktop Overflow Scroll Controls */
+.nav-tabs-viewport {
+  position: relative;
+  display: flex;
+  align-items: center;
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
 .nav-tabs {
   display: flex;
   align-items: center;
   justify-content: flex-start;
-  gap: 4px;
+  gap: 2px;
   flex: 1 1 auto;
   min-width: 0;
   flex-wrap: nowrap;
   overflow-x: auto;
+  scroll-behavior: smooth;
   -webkit-overflow-scrolling: touch;
   scrollbar-width: none;
   -ms-overflow-style: none;
@@ -903,19 +912,60 @@ a,
   display: none;
 }
 
+.nav-scroll-btn {
+  position: absolute;
+  top: 50%;
+  transform: translateY(-50%);
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+  border: 1px solid rgba(var(--accent-rgb), 0.45);
+  background: rgba(var(--surface-deep-rgb), 0.94);
+  color: var(--neon-blue-bright);
+  font-size: 17px;
+  line-height: 1;
+  font-weight: 800;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  z-index: 6;
+  box-shadow: 0 2px 12px rgba(0, 0, 0, 0.75);
+  transition: background-color 0.16s ease, border-color 0.16s ease, color 0.16s ease, transform 0.16s ease;
+}
+
+.nav-scroll-btn:hover {
+  background: rgba(var(--accent-rgb), 0.24);
+  border-color: var(--neon-blue-bright);
+  color: var(--text-white);
+  transform: translateY(-50%) scale(1.06);
+}
+
+.nav-scroll-left {
+  left: 0;
+}
+
+.nav-scroll-right {
+  right: 0;
+}
+
+.nav-scroll-btn.hidden {
+  display: none !important;
+}
+
 .nav-tab {
   position: relative;
   background: transparent;
   color: var(--text-secondary);
   border: 1px solid transparent;
-  padding: 7.5px 10px;
+  padding: 7px 9px;
   border-radius: var(--radius-pill);
-  font-size: 12.75px;
+  font-size: 12.5px;
   font-weight: 600;
   cursor: pointer;
   display: inline-flex;
   align-items: center;
-  gap: 6px;
+  gap: 5px;
   white-space: nowrap;
   flex-shrink: 0;
   transition: all 0.22s ease;
@@ -4774,8 +4824,16 @@ a,
     font-size: 12.5px;
   }
 
-  .nav-tabs {
+  .nav-tabs-viewport {
     order: 3;
+    width: 100%;
+  }
+
+  .nav-scroll-btn {
+    display: none !important;
+  }
+
+  .nav-tabs {
     width: 100%;
     justify-content: flex-start;
     flex-wrap: nowrap;

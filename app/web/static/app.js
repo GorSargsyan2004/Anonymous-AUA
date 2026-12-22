@@ -973,6 +973,9 @@ function renderNavbarAuth() {
       <button class="btn-glass" onclick="openAuthModal('login')">Sign In</button>
       <button class="btn-illuminated" onclick="openAuthModal('register')">Register</button>
     `;
+    if (typeof updateDesktopNavScrollButtons === "function") {
+      requestAnimationFrame(updateDesktopNavScrollButtons);
+    }
     return;
   }
 
@@ -1014,6 +1017,9 @@ function renderNavbarAuth() {
       ${avatarHtml}
     </button>
   `;
+  if (typeof updateDesktopNavScrollButtons === "function") {
+    requestAnimationFrame(updateDesktopNavScrollButtons);
+  }
 }
 
 function setAuthModalAlert(message = "") {
@@ -9890,6 +9896,7 @@ function enableAsyncGoogleFonts() {
 
 window.addEventListener("DOMContentLoaded", () => {
   initSiteTheme();
+  initDesktopNavScrollControls();
   enableAsyncGoogleFonts();
   initPwaSupport();
   renderNavbarAuth();
@@ -14047,4 +14054,60 @@ function renderSchedulerCalendar(precomputedAnalyzed = null) {
       </div>
     </div>
   `;
+}
+
+
+/* ==========================================================================
+   Desktop Navbar Horizontal Scroll Controls (Wheel + Smart < / > Arrows)
+   ========================================================================== */
+
+function updateDesktopNavScrollButtons() {
+  const nav = document.getElementById("mainNavTabs") || document.querySelector(".nav-tabs");
+  const leftBtn = document.getElementById("navScrollLeftBtn");
+  const rightBtn = document.getElementById("navScrollRightBtn");
+  if (!nav || !leftBtn || !rightBtn) return;
+
+  const isDesktop = (window.innerWidth || document.documentElement.clientWidth || 1024) > 768;
+  const maxScroll = Math.max(0, nav.scrollWidth - nav.clientWidth);
+  if (!isDesktop || maxScroll <= 4) {
+    leftBtn.classList.add("hidden");
+    rightBtn.classList.add("hidden");
+    return;
+  }
+
+  leftBtn.classList.toggle("hidden", nav.scrollLeft <= 4);
+  rightBtn.classList.toggle("hidden", nav.scrollLeft >= maxScroll - 4);
+}
+
+function scrollDesktopNavTabs(direction) {
+  const nav = document.getElementById("mainNavTabs") || document.querySelector(".nav-tabs");
+  if (!nav) return;
+  const step = Math.max(160, Math.round(nav.clientWidth * 0.45));
+  nav.scrollBy({ left: direction * step, behavior: "smooth" });
+  setTimeout(updateDesktopNavScrollButtons, 220);
+}
+
+function initDesktopNavScrollControls() {
+  const nav = document.getElementById("mainNavTabs") || document.querySelector(".nav-tabs");
+  if (!nav) return;
+
+  // Convert vertical mouse-wheel over the desktop nav strip into smooth horizontal scroll when overflowing
+  nav.addEventListener(
+    "wheel",
+    (e) => {
+      if ((window.innerWidth || 1024) <= 768) return;
+      if (nav.scrollWidth <= nav.clientWidth + 4) return;
+      if (Math.abs(e.deltaY) > Math.abs(e.deltaX)) {
+        e.preventDefault();
+        nav.scrollLeft += e.deltaY;
+        updateDesktopNavScrollButtons();
+      }
+    },
+    { passive: false }
+  );
+
+  nav.addEventListener("scroll", updateDesktopNavScrollButtons, { passive: true });
+  window.addEventListener("resize", updateDesktopNavScrollButtons, { passive: true });
+  setTimeout(updateDesktopNavScrollButtons, 120);
+  setTimeout(updateDesktopNavScrollButtons, 600);
 }

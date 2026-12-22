@@ -38,7 +38,7 @@
   <link rel="icon" type="image/png" sizes="32x32" href="/static/favicon-32x32.png?v=20261113_1" />
   <link rel="icon" type="image/png" sizes="192x192" href="/static/favicon-192x192.png?v=20261113_1" />
   <link rel="shortcut icon" href="/favicon.ico?v=20261113_1" />
-  <link rel="stylesheet" href="/static/styles.css?v=20261222_2" />
+  <link rel="stylesheet" href="/static/styles.css?v=20261222_3" />
 </head>
 
 <body>
@@ -69,37 +69,43 @@
         </div>
       </div>
 
-      <nav class="nav-tabs" aria-label="Main Navigation">
-        <button class="nav-tab nav-tab-ai" data-view="ai-assistant" onclick="switchView('ai-assistant')">
-          <span class="ai-sparkle-icon">✦</span> AI Assistant
-        </button>
-        <button class="nav-tab" data-view="gpa-tracker" onclick="switchView('gpa-tracker')">
-          GPA Tracker
-        </button>
-        <button class="nav-tab" data-view="scheduler" onclick="switchView('scheduler')">
-          Scheduler
-        </button>
-        <button class="nav-tab" data-view="have-need" onclick="switchView('have-need')">
-          Have-Need
-        </button>
-        <button class="nav-tab" data-view="feedbacks" onclick="switchView('feedbacks')">
-          Feedbacks
-        </button>
-        <button class="nav-tab" data-view="anonymous" onclick="switchView('anonymous')">
-          Anonymous
-        </button>
-        <button class="nav-tab" data-view="free-rooms" onclick="switchView('free-rooms')">
-          Free Rooms
-        </button>
-        <button class="nav-tab" data-view="groups" onclick="switchView('groups')" title="Telegram Groups"
-          aria-label="Telegram Groups">
-          TG Groups
-        </button>
-        <button class="nav-tab" data-view="spam-chat" onclick="switchView('spam-chat')">
-          Chat
-          <span id="navUnreadBadge" class="unread-badge hidden">0</span>
-        </button>
-      </nav>
+      <div id="navTabsViewport" class="nav-tabs-viewport">
+        <button type="button" id="navScrollLeftBtn" class="nav-scroll-btn nav-scroll-left hidden"
+          onclick="scrollDesktopNavTabs(-1)" aria-label="Scroll navigation left" title="Scroll left">&lsaquo;</button>
+        <nav id="mainNavTabs" class="nav-tabs" aria-label="Main Navigation">
+          <button class="nav-tab nav-tab-ai" data-view="ai-assistant" onclick="switchView('ai-assistant')">
+            <span class="ai-sparkle-icon">✦</span> AI Assistant
+          </button>
+          <button class="nav-tab" data-view="gpa-tracker" onclick="switchView('gpa-tracker')">
+            GPA Tracker
+          </button>
+          <button class="nav-tab" data-view="scheduler" onclick="switchView('scheduler')">
+            Scheduler
+          </button>
+          <button class="nav-tab" data-view="have-need" onclick="switchView('have-need')">
+            Have-Need
+          </button>
+          <button class="nav-tab" data-view="feedbacks" onclick="switchView('feedbacks')">
+            Feedbacks
+          </button>
+          <button class="nav-tab" data-view="anonymous" onclick="switchView('anonymous')">
+            Anonymous
+          </button>
+          <button class="nav-tab" data-view="free-rooms" onclick="switchView('free-rooms')">
+            Free Rooms
+          </button>
+          <button class="nav-tab" data-view="groups" onclick="switchView('groups')" title="Telegram Groups"
+            aria-label="Telegram Groups">
+            TG Groups
+          </button>
+          <button class="nav-tab" data-view="spam-chat" onclick="switchView('spam-chat')">
+            Chat
+            <span id="navUnreadBadge" class="unread-badge hidden">0</span>
+          </button>
+        </nav>
+        <button type="button" id="navScrollRightBtn" class="nav-scroll-btn nav-scroll-right hidden"
+          onclick="scrollDesktopNavTabs(1)" aria-label="Scroll navigation right" title="Scroll right">&rsaquo;</button>
+      </div>
 
       <div class="navbar-right-controls">
         <div id="themeSwitcherWrap" class="theme-switcher-wrap">
@@ -2359,7 +2365,7 @@
     </div>
   </div>
 
-  <script src="/static/app.js?v=20261222_2"></script>
+  <script src="/static/app.js?v=20261222_3"></script>
 </body>
 
 </html>
