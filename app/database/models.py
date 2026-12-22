@@ -1224,6 +1224,35 @@ class UserCourse(Base):
     syllabus_cache = relationship("SyllabusCache", foreign_keys=[syllabus_cache_id])
 
 
+class UserScheduleState(Base):
+    """Stores an authenticated student's Course Scheduler plans (Plan A/B/C + custom blocks) per semester."""
+    __tablename__ = "user_schedule_states"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    user_id: Mapped[int] = mapped_column(
+        Integer, ForeignKey("web_users.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    semester_label: Mapped[str] = mapped_column(String(64), nullable=False, index=True)
+    active_plan_key: Mapped[str] = mapped_column(
+        String(16), default="plan_a", nullable=False, server_default=text("'plan_a'")
+    )
+    plans_json: Mapped[str] = mapped_column(
+        Text, default="{}", nullable=False, server_default=text("'{}'")
+    )
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), nullable=False
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), onupdate=func.now(), nullable=False
+    )
+
+    user = relationship("WebUser", foreign_keys=[user_id])
+
+    __table_args__ = (
+        UniqueConstraint("user_id", "semester_label", name="uq_user_schedule_semester"),
+    )
+
+
 # ==============================================================================
 # Telegram Anonymous Group Chats Models
 # ==============================================================================

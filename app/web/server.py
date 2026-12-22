@@ -94,12 +94,14 @@ from app.database.web_crud import (
     get_syllabus_cache_by_hash,
     get_synced_web_inbox,
     get_unread_notification_count,
+    get_user_schedule_state,
     get_web_user_by_email,
     get_web_user_by_id,
     get_web_user_persistent_invite_link,
     list_academic_feedbacks,
     list_anon_post_comments,
     list_anonymous_public_posts,
+    list_available_course_semesters,
     list_have_need_posts,
     get_public_anonymous_group_category_counts,
     list_public_anonymous_group_chats,
@@ -129,6 +131,7 @@ from app.database.web_crud import (
     update_web_user_profile,
     upsert_or_link_google_web_user,
     upsert_syllabus_cache,
+    upsert_user_schedule_state,
     verify_web_otp_and_register,
     verify_web_password_reset_otp,
 )
@@ -869,6 +872,12 @@ def format_schedule_times(raw: Optional[str]) -> str:
     if "MWF" in text or "TTH" in text:
         return text
 
+    text = re.sub(
+        r"(\d\s*(?:am|pm)?)\s+(?=(?:MON|TUE|WED|THU|FRI|SAT|SUN)\b)",
+        r"\1, ",
+        text,
+        flags=re.IGNORECASE,
+    )
     parts = [p.strip() for p in text.split(",") if p.strip()]
     parsed = []
     for p in parts:
@@ -931,6 +940,7 @@ def serialize_course(c: Course) -> Dict[str, Any]:
         "credits": c.credits or "",
         "instructor": c.instructor or "TBA",
         "schedule_times": times_formatted,
+        "raw_schedule_times": c.schedule_times or "",
         "location": c.location or "",
         "display_label": f"{c.course_code} ({c.section}) — {c.course_title} • {c.instructor or 'TBA'} [{times_formatted}]",
     }
@@ -2320,9 +2330,10 @@ async def api_upload_file(request: web.Request) -> web.Response:
 @routes.get("/api/courses")
 async def api_get_courses(request: web.Request) -> web.Response:
     q = (request.query.get("q") or "").strip()
+    requested_sem = (request.query.get("semester") or "").strip()
     refresh = request.query.get("refresh") == "1"
     try:
-        limit = min(max(1, int(request.query.get("limit", "250"))), 700)
+        limit = min(max(1, int(request.query.get("limit", "250"))), 1500)
     except ValueError:
         limit = 250
 
@@ -2339,16 +2350,23 @@ async def api_get_courses(request: web.Request) -> web.Response:
             except Exception as e:
                 logger.warning("Course sync on /api/courses failed: %s", e)
 
+        available_semesters = await list_available_course_semesters(session)
+        if requested_sem and requested_sem in available_semesters:
+            target_sem = requested_sem
+        else:
+            target_sem = sem_label
+
         courses = await search_courses(
             session=session,
             query=q,
-            semester_label=sem_label,
+            semester_label=target_sem,
             limit=limit,
         )
 
     return web.json_response(
         {
-            "semester": sem_label or "Upcoming Semester",
+            "semester": target_sem or "Upcoming Semester",
+            "available_semesters": available_semesters,
             "count": len(courses),
             "courses": [serialize_course(c) for c in courses],
         }
@@ -5654,6 +5672,85 @@ async def api_delete_gpa_course(request: web.Request) -> web.Response:
         return web.json_response({"error": "Course not found."}, status=404)
 
     return web.json_response({"ok": True, "deleted_id": course_id})
+
+
+# ------------------------------------------------------------------------------
+# 8A-3. Course Scheduler Persistent Plans (/api/scheduler/*)
+# ------------------------------------------------------------------------------
+
+@routes.get("/api/scheduler/state")
+async def api_get_scheduler_state(request: web.Request) -> web.Response:
+    user = await get_current_web_user(request)
+    if not user:
+        return web.json_response({"error": "Authentication required."}, status=401)
+
+    requested_sem = (request.query.get("semester") or "").strip()
+
+    async with get_db_session() as session:
+        available_semesters = await list_available_course_semesters(session)
+        active_sem = await get_active_semester_label(session) or "Upcoming Semester"
+        target_sem = requested_sem if (requested_sem and requested_sem in available_semesters) else active_sem
+        state_payload = await get_user_schedule_state(
+            session=session,
+            user_id=user.id,
+            semester_label=target_sem,
+        )
+
+    return web.json_response(
+        {
+            "ok": True,
+            "semester": state_payload["semester"],
+            "available_semesters": available_semesters,
+            "active_plan_key": state_payload["active_plan_key"],
+            "plans": state_payload["plans"],
+        }
+    )
+
+
+@routes.put("/api/scheduler/state")
+async def api_put_scheduler_state(request: web.Request) -> web.Response:
+    user = await get_current_web_user(request)
+    if not user:
+        return web.json_response({"error": "Authentication required."}, status=401)
+
+    allowed, retry = check_rate_limit("scheduler_state_write", str(user.id), max_calls=60, window_sec=60)
+    if not allowed:
+        return web.json_response({"error": f"Too many schedule updates. Please wait {retry}s."}, status=429)
+
+    try:
+        data = await request.json()
+        if not isinstance(data, dict):
+            return web.json_response({"error": "Invalid JSON body."}, status=400)
+    except Exception:
+        return web.json_response({"error": "Invalid JSON body."}, status=400)
+
+    requested_sem = str(data.get("semester") or "").strip()[:64]
+    active_plan_key = str(data.get("active_plan_key") or "plan_a").strip().lower()
+    raw_plans = data.get("plans")
+    if not isinstance(raw_plans, dict):
+        return web.json_response({"error": "Missing or invalid 'plans' object."}, status=400)
+
+    async with get_db_session() as session:
+        available_semesters = await list_available_course_semesters(session)
+        active_sem = await get_active_semester_label(session) or "Upcoming Semester"
+        target_sem = requested_sem if (requested_sem and requested_sem in available_semesters) else active_sem
+        saved = await upsert_user_schedule_state(
+            session=session,
+            user_id=user.id,
+            semester_label=target_sem,
+            active_plan_key=active_plan_key,
+            raw_plans=raw_plans,
+        )
+
+    return web.json_response(
+        {
+            "ok": True,
+            "semester": saved["semester"],
+            "available_semesters": available_semesters,
+            "active_plan_key": saved["active_plan_key"],
+            "plans": saved["plans"],
+        }
+    )
 
 
 # ------------------------------------------------------------------------------

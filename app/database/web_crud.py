@@ -51,6 +51,7 @@ from app.database.models import (
     User,
     UserCourse,
     UserNotification,
+    UserScheduleState,
     WebAnalyticsEvent,
     WebEmailCooldown,
     WebOtpCode,
@@ -1426,6 +1427,16 @@ async def get_active_semester_label(session: AsyncSession) -> Optional[str]:
     """Return the active semester label currently stored in the courses table."""
     stmt = select(Course.semester_label).order_by(Course.updated_at.desc(), Course.id.desc()).limit(1)
     return (await session.execute(stmt)).scalar_one_or_none()
+
+
+async def list_available_course_semesters(session: AsyncSession) -> List[str]:
+    """Return all distinct semester labels present in courses ordered by most recently updated."""
+    stmt = (
+        select(Course.semester_label)
+        .group_by(Course.semester_label)
+        .order_by(func.max(Course.updated_at).desc(), func.max(Course.id).desc())
+    )
+    return [row for row in (await session.execute(stmt)).scalars().all() if row]
 
 
 async def search_courses(
@@ -3689,3 +3700,232 @@ async def delete_user_course(
     return bool(result.rowcount and result.rowcount > 0)
 
 
+
+
+# ==============================================================================
+# Course Scheduler Plans CRUD (Plan A / Plan B / Plan C + Custom Personal Items)
+# ==============================================================================
+
+SCHEDULE_PLAN_KEYS: Tuple[str, ...] = ("plan_a", "plan_b", "plan_c")
+SCHEDULE_PLAN_DEFAULT_NAMES: Dict[str, str] = {
+    "plan_a": "Plan A",
+    "plan_b": "Plan B",
+    "plan_c": "Plan C",
+}
+SCHEDULE_VALID_DAYS: Tuple[str, ...] = ("MON", "TUE", "WED", "THU", "FRI", "SAT", "SUN")
+SCHEDULE_VALID_COLORS: Tuple[str, ...] = ("emerald", "violet", "amber", "cyan", "rose")
+_TIME_24H_RE = re.compile(r"^([01]\d|2[0-3]):([0-5]\d)$")
+
+
+def _clean_text_field(val: Any, max_len: int) -> str:
+    s = str(val or "")
+    s = re.sub(r"[\x00-\x1f\x7f]+", " ", s).strip()
+    return s[:max_len]
+
+
+def _parse_hhmm_minutes(val: str) -> Optional[int]:
+    m = _TIME_24H_RE.match(val or "")
+    if not m:
+        return None
+    return int(m.group(1)) * 60 + int(m.group(2))
+
+
+def build_default_schedule_plans() -> Dict[str, Dict[str, Any]]:
+    return {
+        k: {
+            "name": SCHEDULE_PLAN_DEFAULT_NAMES[k],
+            "course_ids": [],
+            "custom_items": [],
+        }
+        for k in SCHEDULE_PLAN_KEYS
+    }
+
+
+def normalize_schedule_plans(
+    raw_plans: Any,
+    valid_course_ids: Optional[set] = None,
+) -> Dict[str, Dict[str, Any]]:
+    """Sanitize and normalize user schedule plans dict into canonical Plan A/B/C structure."""
+    normalized = build_default_schedule_plans()
+    if not isinstance(raw_plans, dict):
+        return normalized
+
+    day_alias = {
+        "M": "MON", "MON": "MON", "MONDAY": "MON",
+        "T": "TUE", "TUE": "TUE", "TUESDAY": "TUE",
+        "W": "WED", "WED": "WED", "WEDNESDAY": "WED",
+        "TH": "THU", "THU": "THU", "THURSDAY": "THU",
+        "F": "FRI", "FRI": "FRI", "FRIDAY": "FRI",
+        "SA": "SAT", "SAT": "SAT", "SATURDAY": "SAT",
+        "SU": "SUN", "SUN": "SUN", "SUNDAY": "SUN",
+    }
+
+    for key in SCHEDULE_PLAN_KEYS:
+        src = raw_plans.get(key)
+        if not isinstance(src, dict):
+            continue
+
+        name = _clean_text_field(src.get("name"), 32) or SCHEDULE_PLAN_DEFAULT_NAMES[key]
+
+        seen_cids = set()
+        clean_cids: List[int] = []
+        raw_cids = src.get("course_ids")
+        if isinstance(raw_cids, list):
+            for cid in raw_cids:
+                try:
+                    cid_int = int(cid)
+                except (TypeError, ValueError):
+                    continue
+                if cid_int <= 0 or cid_int in seen_cids:
+                    continue
+                if valid_course_ids is not None and cid_int not in valid_course_ids:
+                    continue
+                seen_cids.add(cid_int)
+                clean_cids.append(cid_int)
+                if len(clean_cids) >= 25:
+                    break
+
+        clean_custom: List[Dict[str, Any]] = []
+        seen_item_ids = set()
+        raw_custom = src.get("custom_items")
+        if isinstance(raw_custom, list):
+            for item in raw_custom:
+                if not isinstance(item, dict):
+                    continue
+                title = _clean_text_field(item.get("title"), 100)
+                if not title:
+                    continue
+                raw_days = item.get("days")
+                if not isinstance(raw_days, list):
+                    continue
+                days: List[str] = []
+                for d in raw_days:
+                    mapped = day_alias.get(str(d or "").strip().upper())
+                    if mapped and mapped not in days:
+                        days.append(mapped)
+                days.sort(key=lambda x: SCHEDULE_VALID_DAYS.index(x))
+                if not days:
+                    continue
+
+                start_time = str(item.get("start_time") or "").strip()
+                end_time = str(item.get("end_time") or "").strip()
+                start_min = _parse_hhmm_minutes(start_time)
+                end_min = _parse_hhmm_minutes(end_time)
+                if start_min is None or end_min is None or end_min <= start_min:
+                    continue
+
+                item_id = _clean_text_field(item.get("id"), 48)
+                if not item_id or not re.match(r"^[A-Za-z0-9_-]+$", item_id) or item_id in seen_item_ids:
+                    item_id = f"cust_{secrets.token_hex(6)}"
+                seen_item_ids.add(item_id)
+
+                location = _clean_text_field(item.get("location"), 120)
+                color = str(item.get("color") or "emerald").strip().lower()
+                if color not in SCHEDULE_VALID_COLORS:
+                    color = "emerald"
+
+                clean_custom.append(
+                    {
+                        "id": item_id,
+                        "title": title,
+                        "days": days,
+                        "start_time": start_time,
+                        "end_time": end_time,
+                        "location": location,
+                        "color": color,
+                    }
+                )
+                if len(clean_custom) >= 30:
+                    break
+
+        normalized[key] = {
+            "name": name,
+            "course_ids": clean_cids,
+            "custom_items": clean_custom,
+        }
+
+    return normalized
+
+
+async def get_user_schedule_state(
+    session: AsyncSession,
+    user_id: int,
+    semester_label: str,
+) -> Dict[str, Any]:
+    """Fetch normalized schedule plans for (user_id, semester_label), filtering stale course IDs."""
+    valid_cids_res = await session.execute(
+        select(Course.id).where(Course.semester_label == semester_label)
+    )
+    valid_cids = set(valid_cids_res.scalars().all())
+
+    stmt = select(UserScheduleState).where(
+        and_(
+            UserScheduleState.user_id == user_id,
+            UserScheduleState.semester_label == semester_label,
+        )
+    )
+    row = (await session.execute(stmt)).scalar_one_or_none()
+    if not row:
+        return {
+            "semester": semester_label,
+            "active_plan_key": "plan_a",
+            "plans": build_default_schedule_plans(),
+        }
+
+    try:
+        parsed_plans = json.loads(row.plans_json or "{}")
+    except Exception:
+        parsed_plans = {}
+
+    active_key = row.active_plan_key if row.active_plan_key in SCHEDULE_PLAN_KEYS else "plan_a"
+    plans = normalize_schedule_plans(parsed_plans, valid_course_ids=valid_cids)
+    return {
+        "semester": semester_label,
+        "active_plan_key": active_key,
+        "plans": plans,
+    }
+
+
+async def upsert_user_schedule_state(
+    session: AsyncSession,
+    user_id: int,
+    semester_label: str,
+    active_plan_key: str,
+    raw_plans: Any,
+) -> Dict[str, Any]:
+    """Validate and upsert a user's Course Scheduler state for the given semester."""
+    valid_cids_res = await session.execute(
+        select(Course.id).where(Course.semester_label == semester_label)
+    )
+    valid_cids = set(valid_cids_res.scalars().all())
+
+    active_key = active_plan_key if active_plan_key in SCHEDULE_PLAN_KEYS else "plan_a"
+    plans = normalize_schedule_plans(raw_plans, valid_course_ids=valid_cids)
+    plans_serialized = json.dumps(plans, ensure_ascii=False)
+
+    stmt = select(UserScheduleState).where(
+        and_(
+            UserScheduleState.user_id == user_id,
+            UserScheduleState.semester_label == semester_label,
+        )
+    )
+    row = (await session.execute(stmt)).scalar_one_or_none()
+    if row:
+        row.active_plan_key = active_key
+        row.plans_json = plans_serialized
+        row.updated_at = datetime.now(timezone.utc)
+    else:
+        row = UserScheduleState(
+            user_id=user_id,
+            semester_label=semester_label,
+            active_plan_key=active_key,
+            plans_json=plans_serialized,
+        )
+        session.add(row)
+
+    await session.commit()
+    return {
+        "semester": semester_label,
+        "active_plan_key": active_key,
+        "plans": plans,
+    }

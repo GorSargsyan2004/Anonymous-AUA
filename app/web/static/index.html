@@ -38,7 +38,7 @@
   <link rel="icon" type="image/png" sizes="32x32" href="/static/favicon-32x32.png?v=20261113_1" />
   <link rel="icon" type="image/png" sizes="192x192" href="/static/favicon-192x192.png?v=20261113_1" />
   <link rel="shortcut icon" href="/favicon.ico?v=20261113_1" />
-  <link rel="stylesheet" href="/static/styles.css?v=20261218_2" />
+  <link rel="stylesheet" href="/static/styles.css?v=20261222_1" />
 </head>
 
 <body>
@@ -75,6 +75,9 @@
         </button>
         <button class="nav-tab" data-view="gpa-tracker" onclick="switchView('gpa-tracker')">
           GPA Tracker
+        </button>
+        <button class="nav-tab" data-view="scheduler" onclick="switchView('scheduler')">
+          Scheduler
         </button>
         <button class="nav-tab" data-view="have-need" onclick="switchView('have-need')">
           Have-Need
@@ -233,6 +236,15 @@
               <p style="margin-top:6px;">Calculate your AUA semester &amp; cumulative GPA or upload syllabi to track
                 live
                 target scores across assignments.</p>
+            </div>
+          </div>
+
+          <div class="glass-card home-module-card hero-reveal-card" style="--card-d: 0.56s;"
+            onclick="switchView('scheduler')">
+            <div>
+              <h3>Scheduler <span class="arrow">&rarr;</span></h3>
+              <p style="margin-top:6px;">Build conflict-free MWF &amp; TTH schedules from Jenzabar courses, add personal
+                plans, and copy codes in 1 tap.</p>
             </div>
           </div>
 
@@ -764,6 +776,270 @@
 
           <!-- Active Course Detail View -->
           <div id="gpaActiveCourseEditor"></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ======================================================================
+         VIEW 0C: <Scheduler> Jenzabar Course & Personal Weekly Scheduler
+         ====================================================================== -->
+    <section id="view-scheduler" class="view-section">
+      <div class="section-header">
+        <div>
+          <h1 class="section-title">Course &amp; Week Scheduler</h1>
+          <p class="section-subtitle">
+            Build your MWF &amp; TTH schedule from live Jenzabar courses, add personal plans across Mon–Sun, spot time
+            collisions instantly, and click any course code to copy for registration.
+          </p>
+        </div>
+        <div class="sched-header-meta">
+          <select id="schedSemesterSelect" class="select-glass sched-semester-select hidden"
+            aria-label="Select semester" onchange="handleSchedulerSemesterChange(this.value)"></select>
+          <span id="schedSemesterPill" class="semester-pill">Loading Semester...</span>
+          <span id="schedSaveStatusPill" class="sched-save-pill hidden">Saved</span>
+        </div>
+      </div>
+
+      <!-- Sign-In vs One-Time Guest Choice Gate -->
+      <div id="schedulerAuthChoiceGate" class="glass-panel sched-auth-gate hidden">
+        <div class="sched-auth-gate-badge">Course &amp; Personal Week Builder</div>
+        <h2 class="sched-auth-gate-title">Save Your Schedule Across Devices?</h2>
+        <p class="sched-auth-gate-desc">
+          Sign in with your AUA account to automatically save up to 3 schedule plans (Plan A, Plan B, Plan C) and
+          personal weekly events — or jump right in for quick one-time planning.
+        </p>
+        <div class="sched-auth-gate-actions">
+          <button type="button" class="btn-illuminated" onclick="openAuthModal('login')">
+            Sign In &amp; Save Schedule
+          </button>
+          <button type="button" class="btn-glass" onclick="enterSchedulerGuestMode()">
+            Continue for One-Time Use
+          </button>
+        </div>
+      </div>
+
+      <!-- Main Scheduler Workspace -->
+      <div id="schedulerWorkspace" class="sched-workspace hidden">
+        <!-- Subtle Guest Session Banner -->
+        <div id="schedulerGuestBanner" class="glass-card sched-guest-banner hidden">
+          <div class="sched-guest-banner-text">
+            <strong>One-Time Guest Mode:</strong> Your schedule is active for this session only. Sign in anytime to save
+            your current draft to your AUA Hub account.
+          </div>
+          <button type="button" class="btn-illuminated btn-sm" onclick="openAuthModal('login')">
+            Sign In to Save
+          </button>
+        </div>
+
+        <!-- Top HUD Bar: Plans (Plan A/B/C) + Credits + Conflict Status + Quick Exports -->
+        <div class="glass-panel sched-hud-bar">
+          <div id="schedPlanTabs" class="sched-plan-tabs" role="tablist" aria-label="Schedule Plans"></div>
+
+          <div class="sched-hud-right">
+            <div class="sched-stats-cluster">
+              <span id="schedCreditsBadge" class="sched-stat-pill">0 Credits &bull; 0 Courses</span>
+              <span id="schedConflictBadge" class="sched-stat-pill sched-stat-ok">No Conflicts</span>
+            </div>
+            <div class="sched-actions-cluster">
+              <button type="button" class="btn-glass btn-sm" onclick="copyAllScheduledCourseCodes()"
+                title="Copy all scheduled course codes for Jenzabar registration">
+                Copy Codes
+              </button>
+              <button type="button" class="btn-glass btn-sm" onclick="exportActiveScheduleIcs()"
+                title="Download .ics calendar file for Apple / Google Calendar">
+                Export .ics
+              </button>
+              <button type="button" class="btn-danger-glass btn-sm" onclick="clearActiveSchedulePlan()"
+                title="Clear all items from active plan">
+                Clear
+              </button>
+            </div>
+          </div>
+        </div>
+
+        <!-- Builder Row: Jenzabar Course Search + Custom Personal Event Drawer -->
+        <div class="sched-builder-grid">
+          <!-- Left: Jenzabar Course Search & Filter -->
+          <div class="glass-panel sched-search-panel">
+            <div class="sched-panel-head">
+              <div>
+                <h2 class="sched-panel-title">Add Jenzabar Courses</h2>
+                <p class="sched-panel-sub">Search by code, title, professor, or time &bull; Click any code to copy</p>
+              </div>
+              <label class="sched-fit-toggle" title="Hide course sections that collide with your current schedule">
+                <input type="checkbox" id="schedHideConflictsCheckbox" onchange="renderSchedulerSearchResults()" />
+                <span>Fits my schedule</span>
+              </label>
+            </div>
+
+            <div class="sched-search-input-wrap">
+              <input type="text" id="schedCourseSearchInput" class="input-glass sched-search-input"
+                placeholder="Search e.g. CS121, Calculus, Arpi, MWF 10:30..."
+                autocomplete="off" oninput="handleSchedulerSearchInput()" />
+              <button type="button" id="schedSearchClearBtn" class="sched-search-clear hidden"
+                onclick="clearSchedulerSearch()" aria-label="Clear search">&times;</button>
+            </div>
+
+            <div class="sched-day-filter-bar" role="group" aria-label="Filter courses by day pattern">
+              <button type="button" class="sched-filter-chip active" data-sched-filter="all"
+                onclick="setSchedulerDayFilter('all')">All Sections</button>
+              <button type="button" class="sched-filter-chip" data-sched-filter="mwf"
+                onclick="setSchedulerDayFilter('mwf')">MWF</button>
+              <button type="button" class="sched-filter-chip" data-sched-filter="tth"
+                onclick="setSchedulerDayFilter('tth')">TTH</button>
+              <button type="button" class="sched-filter-chip" data-sched-filter="other"
+                onclick="setSchedulerDayFilter('other')">Sat / Eve / TBD</button>
+            </div>
+
+            <div id="schedSearchResults" class="sched-search-results" aria-live="polite"></div>
+          </div>
+
+          <!-- Right: Personal Planned Activity Builder (PicsArt Academy, Work, Gym, etc.) -->
+          <div class="glass-panel sched-custom-panel">
+            <div class="sched-panel-head sched-custom-head">
+              <div>
+                <h2 id="schedCustomPanelTitle" class="sched-panel-title">Add Personal Plan</h2>
+                <p class="sched-panel-sub">Reserve time for PicsArt Academy, work, sports, or study blocks (Mon–Sun)</p>
+              </div>
+              <button type="button" id="schedCustomMobileToggleBtn" class="btn-glass btn-sm sched-custom-mobile-toggle"
+                onclick="toggleSchedulerCustomFormMobile()">
+                + New Plan
+              </button>
+            </div>
+
+            <form id="schedCustomForm" class="sched-custom-form" onsubmit="submitSchedulerCustomItem(event)">
+              <input type="hidden" id="schedCustomEditId" value="" />
+
+              <div>
+                <label class="field-label" for="schedCustomTitle">Activity Name</label>
+                <input type="text" id="schedCustomTitle" class="input-glass" maxlength="100" required
+                  placeholder="e.g. PicsArt Academy, Gym, Part-time Work..." />
+              </div>
+
+              <div>
+                <label class="field-label">Days of Week</label>
+                <div id="schedCustomDaysGroup" class="sched-weekday-chips" role="group" aria-label="Select days">
+                  <button type="button" class="sched-day-chip" data-day="MON" onclick="toggleSchedulerCustomDay('MON')">M</button>
+                  <button type="button" class="sched-day-chip" data-day="TUE" onclick="toggleSchedulerCustomDay('TUE')">T</button>
+                  <button type="button" class="sched-day-chip" data-day="WED" onclick="toggleSchedulerCustomDay('WED')">W</button>
+                  <button type="button" class="sched-day-chip" data-day="THU" onclick="toggleSchedulerCustomDay('THU')">TH</button>
+                  <button type="button" class="sched-day-chip" data-day="FRI" onclick="toggleSchedulerCustomDay('FRI')">F</button>
+                  <button type="button" class="sched-day-chip" data-day="SAT" onclick="toggleSchedulerCustomDay('SAT')">SA</button>
+                  <button type="button" class="sched-day-chip" data-day="SUN" onclick="toggleSchedulerCustomDay('SUN')">SU</button>
+                </div>
+              </div>
+
+              <div class="sched-time-row">
+                <div>
+                  <label class="field-label" for="schedCustomStart">From</label>
+                  <input type="time" id="schedCustomStart" class="input-glass" value="17:00" required />
+                </div>
+                <div>
+                  <label class="field-label" for="schedCustomEnd">To</label>
+                  <input type="time" id="schedCustomEnd" class="input-glass" value="19:00" required />
+                </div>
+              </div>
+
+              <div class="sched-custom-meta-row">
+                <div class="sched-custom-loc-col">
+                  <label class="field-label" for="schedCustomLocation">Location / Note (Optional)</label>
+                  <input type="text" id="schedCustomLocation" class="input-glass" maxlength="120"
+                    placeholder="Optional room or note" />
+                </div>
+                <div>
+                  <label class="field-label">Color</label>
+                  <div id="schedCustomColorGroup" class="sched-color-swatches" role="radiogroup" aria-label="Block color">
+                    <button type="button" class="sched-color-btn active" data-color="emerald"
+                      style="--sw-color:#10B981;" onclick="selectSchedulerCustomColor('emerald')" aria-label="Emerald"></button>
+                    <button type="button" class="sched-color-btn" data-color="violet"
+                      style="--sw-color:#8B5CF6;" onclick="selectSchedulerCustomColor('violet')" aria-label="Violet"></button>
+                    <button type="button" class="sched-color-btn" data-color="amber"
+                      style="--sw-color:#F59E0B;" onclick="selectSchedulerCustomColor('amber')" aria-label="Amber"></button>
+                    <button type="button" class="sched-color-btn" data-color="cyan"
+                      style="--sw-color:#06B6D4;" onclick="selectSchedulerCustomColor('cyan')" aria-label="Cyan"></button>
+                    <button type="button" class="sched-color-btn" data-color="rose"
+                      style="--sw-color:#EC4899;" onclick="selectSchedulerCustomColor('rose')" aria-label="Rose"></button>
+                  </div>
+                </div>
+              </div>
+
+              <div class="sched-custom-actions">
+                <button type="submit" id="schedCustomSubmitBtn" class="btn-illuminated" style="flex:1;">
+                  + Add Personal Plan
+                </button>
+                <button type="button" id="schedCustomCancelBtn" class="btn-glass hidden"
+                  onclick="resetSchedulerCustomForm()">
+                  Cancel
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+
+        <!-- MWF & TTH (& Weekend/Cross-Day/TBD) Reserved Time Sections -->
+        <div class="sched-sections-grid">
+          <div class="glass-panel sched-bucket-panel">
+            <div class="sched-bucket-header">
+              <div class="sched-bucket-title-wrap">
+                <span class="sched-bucket-tag tag-mwf">MWF</span>
+                <h3 class="sched-bucket-title">Monday &bull; Wednesday &bull; Friday</h3>
+              </div>
+              <span id="schedCountMWF" class="sched-bucket-count">0 items</span>
+            </div>
+            <div id="schedListMWF" class="sched-bucket-list"></div>
+          </div>
+
+          <div class="glass-panel sched-bucket-panel">
+            <div class="sched-bucket-header">
+              <div class="sched-bucket-title-wrap">
+                <span class="sched-bucket-tag tag-tth">TTH</span>
+                <h3 class="sched-bucket-title">Tuesday &bull; Thursday</h3>
+              </div>
+              <span id="schedCountTTH" class="sched-bucket-count">0 items</span>
+            </div>
+            <div id="schedListTTH" class="sched-bucket-list"></div>
+          </div>
+        </div>
+
+        <!-- 3rd Bucket: Weekend (Sat/Sun), Cross-Day Plans (e.g. T, TH, SA), & TBD Courses -->
+        <div id="schedOtherPanel" class="glass-panel sched-bucket-panel sched-bucket-other">
+          <div class="sched-bucket-header">
+            <div class="sched-bucket-title-wrap">
+              <span class="sched-bucket-tag tag-other">SAT–SUN / MIXED</span>
+              <h3 class="sched-bucket-title">Weekend, Multi-Pattern Plans &amp; TBD Courses</h3>
+            </div>
+            <span id="schedCountOther" class="sched-bucket-count">0 items</span>
+          </div>
+          <div id="schedListOther" class="sched-bucket-list sched-bucket-list-horizontal"></div>
+        </div>
+
+        <!-- Bottom 7-Day Weekly Calendar (Mon – Sun) -->
+        <div class="glass-panel sched-calendar-panel">
+          <div class="sched-calendar-header">
+            <div>
+              <h2 class="sched-panel-title">Weekly Schedule Calendar (Mon – Sun)</h2>
+              <p class="sched-panel-sub">Includes Saturday &amp; Sunday &bull; Click any course code to copy</p>
+            </div>
+            <div class="sched-calendar-controls">
+              <div class="sched-legend">
+                <span class="sched-legend-item"><i class="sched-legend-dot dot-course"></i>Course</span>
+                <span class="sched-legend-item"><i class="sched-legend-dot dot-custom"></i>Personal</span>
+                <span class="sched-legend-item"><i class="sched-legend-dot dot-conflict"></i>Collision</span>
+              </div>
+              <div id="schedMobileCalModeToggle" class="sched-cal-mode-toggle">
+                <button type="button" id="schedCalModeDayBtn" class="sched-mode-btn active"
+                  onclick="setSchedulerMobileCalMode('day')">Day</button>
+                <button type="button" id="schedCalModeWeekBtn" class="sched-mode-btn"
+                  onclick="setSchedulerMobileCalMode('week')">Full Week</button>
+              </div>
+            </div>
+          </div>
+
+          <!-- Mobile 7-Day Quick Switcher (M T W TH F SA SU) -->
+          <div id="schedMobileDayTabs" class="sched-mobile-day-tabs" role="tablist" aria-label="Select calendar day"></div>
+
+          <!-- Dynamic Calendar Grid / Mobile Day Timeline -->
+          <div id="schedCalendarViewport" class="sched-calendar-viewport"></div>
         </div>
       </div>
     </section>
@@ -2083,7 +2359,7 @@
     </div>
   </div>
 
-  <script src="/static/app.js?v=20261218_2"></script>
+  <script src="/static/app.js?v=20261222_1"></script>
 </body>
 
 </html>
