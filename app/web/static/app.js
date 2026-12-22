@@ -13878,16 +13878,16 @@ function renderSchedulerCalendar(precomputedAnalyzed = null) {
   const byDay = {};
   SCHED_DAYS_ORDER.forEach((d) => { byDay[d] = []; });
 
-  let minMin = 8 * 60; // default 8:00 AM
-  let maxMin = 19 * 60; // default 7:00 PM
+  let minMin = null;
+  let maxMin = null;
 
   for (const item of analyzed.items) {
     const hasConflictOnDay = new Set();
     (item.conflicts || []).forEach((cf) => (cf.days || []).forEach((d) => hasConflictOnDay.add(d)));
 
     for (const m of item.meetings) {
-      if (m.startMin < minMin) minMin = m.startMin;
-      if (m.endMin > maxMin) maxMin = m.endMin;
+      if (minMin === null || m.startMin < minMin) minMin = m.startMin;
+      if (maxMin === null || m.endMin > maxMin) maxMin = m.endMin;
       byDay[m.day].push({
         item,
         day: m.day,
@@ -13898,11 +13898,18 @@ function renderSchedulerCalendar(precomputedAnalyzed = null) {
     }
   }
 
-  const startHour = Math.max(0, Math.floor(minMin / 60));
-  const endHour = Math.min(24, Math.max(startHour + 6, Math.ceil(maxMin / 60)));
+  let startHour = 8;
+  let endHour = 18;
+  if (minMin !== null && maxMin !== null) {
+    startHour = Math.max(0, Math.min(8, Math.floor(minMin / 60)));
+    if (Math.floor(minMin / 60) >= 10) {
+      startHour = Math.max(8, Math.floor(minMin / 60) - 1);
+    }
+    endHour = Math.min(24, Math.max(Math.ceil(maxMin / 60) + 1, startHour + 6));
+  }
   const calStartMin = startHour * 60;
   const totalHours = endHour - startHour;
-  const PX_PER_HOUR = 54;
+  const PX_PER_HOUR = 84;
   const PX_PER_MIN = PX_PER_HOUR / 60;
   const gridHeight = totalHours * PX_PER_HOUR;
 
@@ -13981,11 +13988,13 @@ function renderSchedulerCalendar(precomputedAnalyzed = null) {
     const blocksHtml = laidOut.map((b) => {
       const it = b.item;
       const topPx = Math.max(0, (b.startMin - calStartMin) * PX_PER_MIN);
-      const heightPx = Math.max(28, (b.endMin - b.startMin) * PX_PER_MIN - 2);
+      const heightPx = Math.max(32, (b.endMin - b.startMin) * PX_PER_MIN - 3);
       const widthPct = 100 / b._totalCols;
       const leftPct = b._col * widthPct;
+      const densityCls = heightPx < 52 ? "is-tiny" : heightPx < 84 ? "is-short" : "";
       const cls = [
         "sched-cal-event",
+        densityCls,
         it.kind === "custom" ? `custom-color-${escapeHtml(it.color || "emerald")}` : "",
         b.isConflict ? "is-conflict" : "",
       ].filter(Boolean).join(" ");
@@ -14003,7 +14012,7 @@ function renderSchedulerCalendar(precomputedAnalyzed = null) {
 
       return `
         <div class="${cls}"
-          style="top:${topPx.toFixed(1)}px; height:${heightPx.toFixed(1)}px; left:calc(${leftPct.toFixed(2)}% + 2px); width:calc(${widthPct.toFixed(2)}% - 4px);"
+          style="--ev-h:${heightPx.toFixed(1)}px; top:${topPx.toFixed(1)}px; height:${heightPx.toFixed(1)}px; left:calc(${leftPct.toFixed(2)}% + 2px); width:calc(${widthPct.toFixed(2)}% - 4px);"
           title="${escapeHtml(it.title)} (${escapeHtml(timeRange)})${it.location ? " • " + escapeHtml(it.location) : ""}">
           <div class="sched-cal-ev-top">
             ${topBadgeHtml}
@@ -14011,7 +14020,7 @@ function renderSchedulerCalendar(precomputedAnalyzed = null) {
           </div>
           <div class="sched-cal-ev-title">${escapeHtml(it.title)}</div>
           <div class="sched-cal-ev-time">${escapeHtml(timeRange)}</div>
-          ${it.location && heightPx >= 64 ? `<div class="sched-cal-ev-loc">${escapeHtml(it.location)}</div>` : ""}
+          ${it.location ? `<div class="sched-cal-ev-loc">${escapeHtml(it.location)}</div>` : ""}
         </div>
       `;
     }).join("");

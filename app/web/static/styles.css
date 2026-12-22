@@ -11325,7 +11325,7 @@ html[data-theme="christmas"] .home-ai-card {
 .sched-cal-event {
   position: absolute;
   border-radius: 9px;
-  padding: 5px 6px;
+  padding: 5px 7px;
   background: linear-gradient(145deg, rgba(var(--accent-rgb), 0.24), rgba(var(--surface-elevated-rgb), 0.94));
   border: 1px solid rgba(var(--accent-rgb), 0.55);
   border-left: 3.5px solid var(--neon-blue);
@@ -11335,14 +11335,59 @@ html[data-theme="christmas"] .home-ai-card {
   flex-direction: column;
   gap: 2px;
   box-shadow: 0 4px 14px rgba(0, 0, 0, 0.45);
-  transition: z-index 0.1s ease, box-shadow 0.16s ease, border-color 0.16s ease;
+  transition: box-shadow 0.16s ease, border-color 0.16s ease;
   z-index: 2;
 }
 
-.sched-cal-event:hover {
-  z-index: 12;
-  border-color: var(--neon-blue-bright);
-  box-shadow: 0 8px 22px rgba(0, 0, 0, 0.72), var(--glow-blue-sm);
+.sched-cal-event.is-short {
+  padding: 4px 7px;
+  gap: 1.5px;
+}
+
+.sched-cal-event.is-short .sched-cal-ev-title {
+  display: block;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  line-height: 1.25;
+}
+
+.sched-cal-event.is-short .sched-cal-ev-loc {
+  display: none;
+}
+
+.sched-cal-event.is-tiny {
+  padding: 3px 6px;
+  gap: 1px;
+  justify-content: center;
+}
+
+.sched-cal-event.is-tiny .sched-cal-ev-title,
+.sched-cal-event.is-tiny .sched-cal-ev-loc {
+  display: none;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .sched-cal-event:hover {
+    z-index: 25;
+    height: auto !important;
+    min-height: var(--ev-h, 40px);
+    overflow: visible;
+    border-color: var(--neon-blue-bright);
+    box-shadow: 0 10px 26px rgba(0, 0, 0, 0.8), var(--glow-blue-sm);
+  }
+
+  .sched-cal-event:hover .sched-cal-ev-title {
+    display: block;
+    white-space: normal;
+    -webkit-line-clamp: unset;
+    overflow: visible;
+  }
+
+  .sched-cal-event:hover .sched-cal-ev-loc {
+    display: block;
+    white-space: normal;
+  }
 }
 
 .sched-cal-event.custom-color-emerald {
