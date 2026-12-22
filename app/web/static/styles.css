@@ -10931,7 +10931,7 @@ html[data-theme="christmas"] .home-ai-card {
 /* MWF & TTH (& Other/Weekend) Schedule Sections */
 .sched-sections-grid {
   display: grid;
-  grid-template-columns: 1fr 1fr;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
   gap: 16px;
   align-items: start;
 }
@@ -10941,6 +10941,7 @@ html[data-theme="christmas"] .home-ai-card {
   display: flex;
   flex-direction: column;
   gap: 12px;
+  min-width: 0;
 }
 
 .sched-bucket-header {
