@@ -10336,14 +10336,14 @@ function percentToLetterFromScale(percent, scaleObj) {
 async function importGpaCalcFromTrackedCourses() {
   if (!state.user) {
     openAuthModal("login");
-    showToast("Sign in to import your saved courses from Course Tracker.", true);
+    showToast("Sign in to import your saved courses from GPA Tracker.", true);
     return;
   }
   if (!state.gpaCoursesLoaded) {
     await loadGpaUserCourses(false);
   }
   if (!state.gpaCourses || state.gpaCourses.length === 0) {
-    showToast("You have no saved courses in Course Tracker yet. Add one in the Course Tracker tab!", true);
+    showToast("You have no saved courses in GPA Tracker yet. Add one in the GPA Tracker tab!", true);
     switchGpaSubtab("tracker");
     return;
   }
@@ -10364,7 +10364,7 @@ async function importGpaCalcFromTrackedCourses() {
   saveGpaCalculatorDraft();
   renderGpaCalculatorRows();
   recalculateGpaHud();
-  showToast(`Imported ${state.gpaCalcRows.length} course(s) from your Course Tracker!`);
+  showToast(`Imported ${state.gpaCalcRows.length} course(s) from your GPA Tracker!`);
 }
 
 /* --------------------------------------------------------------------------

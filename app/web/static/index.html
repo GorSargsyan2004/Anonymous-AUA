@@ -593,7 +593,7 @@
     </section>
 
     <!-- ======================================================================
-         VIEW 0.75: <Trackers> Course Tracker, GenEd Tracker & GPA Calculator
+         VIEW 0.75: <Trackers> GPA Tracker, GenEd Tracker & GPA Calculator
          ====================================================================== -->
     <section id="view-gpa-tracker" class="view-section">
       <div class="section-header">
@@ -607,7 +607,7 @@
 
         <div class="subtabs-bar" style="margin-bottom: 0;">
           <button type="button" id="gpaSubtabTracker" class="subtab-btn active" onclick="switchGpaSubtab('tracker')">
-            Course Tracker
+            GPA Tracker
           </button>
           <button type="button" id="gpaSubtabGened" class="subtab-btn" onclick="switchGpaSubtab('gened')">
             GenEd Tracker
@@ -635,7 +635,7 @@
               <div class="gpa-calc-actions-wrap">
                 <button type="button" id="gpaImportCoursesBtn" class="btn-glass btn-sm"
                   onclick="importGpaCalcFromTrackedCourses()"
-                  title="Import courses from your saved Course Tracker nodes">
+                  title="Import courses from your saved GPA Tracker nodes">
                   📥 Import from My Courses
                 </button>
                 <button type="button" class="btn-glass btn-sm" onclick="resetGpaCalculatorRows()">
@@ -712,11 +712,11 @@
         </div>
       </div>
 
-      <!-- SUB-VIEW 2: Course Tracker (Requires authenticated user) -->
+      <!-- SUB-VIEW 2: GPA Tracker (Requires authenticated user) -->
       <div id="gpaTrackerSubview" class="gpa-subview">
         <!-- Guest Sign-In CTA Gate -->
         <div id="gpaTrackerGuestGate" class="glass-panel ai-auth-gate hidden" role="region"
-          aria-label="Sign in required to use Course Tracker">
+          aria-label="Sign in required to use GPA Tracker">
           <div class="ai-hero-emblem" style="margin-bottom: 14px;">
             <div class="ai-hero-ring ring-outer"></div>
             <div class="ai-hero-ring ring-inner"></div>
@@ -2603,7 +2603,7 @@
     </div>
   </div>
 
-  <script src="/static/app.js?v=20261223_1"></script>
+  <script src="/static/app.js?v=20261223_5"></script>
   <script src="/static/scheduler_themes.js?v=20261223_1"></script>
   <script src="/static/gened_tracker.js?v=20261223_2"></script>
 </body>
