@@ -12,7 +12,7 @@
       try {
         var saved = localStorage.getItem("auahub_theme");
         if (saved && VALID[saved]) theme = saved;
-      } catch (e) {}
+      } catch (e) { }
       document.documentElement.setAttribute("data-theme", theme);
       var meta = document.getElementById("metaThemeColor");
       if (meta) meta.setAttribute("content", VALID[theme]);
@@ -61,7 +61,8 @@
         <div class="brand-title">
           <svg class="brand-santa-hat" viewBox="0 0 32 28" fill="none" aria-hidden="true">
             <path d="M5 19 C8 7, 17 3, 26 9 C22 10, 20 14, 21 19 Z" fill="#E11D48" />
-            <path d="M7 18 C10 9, 16 6, 22 9" stroke="#FB7185" stroke-width="1.3" stroke-linecap="round" opacity="0.65" />
+            <path d="M7 18 C10 9, 16 6, 22 9" stroke="#FB7185" stroke-width="1.3" stroke-linecap="round"
+              opacity="0.65" />
             <rect x="3" y="17.5" width="20" height="5" rx="2.5" fill="#F8FAFC" />
             <circle cx="27" cy="10" r="3" fill="#F8FAFC" />
           </svg>
@@ -159,25 +160,72 @@
       <!-- Subtle Christmas Fairy Lights Draped Along Navbar Edge (Active Only in Christmas Theme) -->
       <div class="christmas-lights-bar" aria-hidden="true">
         <svg viewBox="0 0 1200 20" preserveAspectRatio="xMidYMin slice" fill="none">
-          <path
-            d="M0 3 Q75 11 150 4 T300 4 T450 4 T600 4 T750 4 T900 4 T1050 4 T1200 3"
+          <path d="M0 3 Q75 11 150 4 T300 4 T450 4 T600 4 T750 4 T900 4 T1050 4 T1200 3"
             stroke="rgba(245, 196, 81, 0.28)" stroke-width="1.15" />
-          <g class="xmas-bulb"><circle cx="40" cy="7.5" r="2.7" fill="#FDE68A" /><circle cx="40" cy="7.5" r="6" fill="rgba(253,230,138,0.22)" /></g>
-          <g class="xmas-bulb xmas-bulb-b"><circle cx="110" cy="8.5" r="2.6" fill="#FB7185" /><circle cx="110" cy="8.5" r="6" fill="rgba(251,113,133,0.22)" /></g>
-          <g class="xmas-bulb xmas-bulb-c"><circle cx="190" cy="7.5" r="2.6" fill="#34D399" /><circle cx="190" cy="7.5" r="6" fill="rgba(52,211,153,0.20)" /></g>
-          <g class="xmas-bulb xmas-bulb-d"><circle cx="265" cy="7.5" r="2.6" fill="#FDE68A" /><circle cx="265" cy="7.5" r="6" fill="rgba(253,230,138,0.22)" /></g>
-          <g class="xmas-bulb"><circle cx="345" cy="8" r="2.6" fill="#BAE6FD" /><circle cx="345" cy="8" r="6" fill="rgba(186,230,253,0.20)" /></g>
-          <g class="xmas-bulb xmas-bulb-b"><circle cx="420" cy="7.5" r="2.6" fill="#FB7185" /><circle cx="420" cy="7.5" r="6" fill="rgba(251,113,133,0.22)" /></g>
-          <g class="xmas-bulb xmas-bulb-c"><circle cx="495" cy="8" r="2.7" fill="#FDE68A" /><circle cx="495" cy="8" r="6" fill="rgba(253,230,138,0.22)" /></g>
-          <g class="xmas-bulb xmas-bulb-d"><circle cx="570" cy="7.5" r="2.6" fill="#34D399" /><circle cx="570" cy="7.5" r="6" fill="rgba(52,211,153,0.20)" /></g>
-          <g class="xmas-bulb"><circle cx="645" cy="8" r="2.6" fill="#FB7185" /><circle cx="645" cy="8" r="6" fill="rgba(251,113,133,0.22)" /></g>
-          <g class="xmas-bulb xmas-bulb-b"><circle cx="720" cy="7.5" r="2.7" fill="#FDE68A" /><circle cx="720" cy="7.5" r="6" fill="rgba(253,230,138,0.22)" /></g>
-          <g class="xmas-bulb xmas-bulb-c"><circle cx="795" cy="8" r="2.6" fill="#BAE6FD" /><circle cx="795" cy="8" r="6" fill="rgba(186,230,253,0.20)" /></g>
-          <g class="xmas-bulb xmas-bulb-d"><circle cx="870" cy="7.5" r="2.6" fill="#34D399" /><circle cx="870" cy="7.5" r="6" fill="rgba(52,211,153,0.20)" /></g>
-          <g class="xmas-bulb"><circle cx="945" cy="8" r="2.7" fill="#FDE68A" /><circle cx="945" cy="8" r="6" fill="rgba(253,230,138,0.22)" /></g>
-          <g class="xmas-bulb xmas-bulb-b"><circle cx="1020" cy="7.5" r="2.6" fill="#FB7185" /><circle cx="1020" cy="7.5" r="6" fill="rgba(251,113,133,0.22)" /></g>
-          <g class="xmas-bulb xmas-bulb-c"><circle cx="1095" cy="8" r="2.6" fill="#34D399" /><circle cx="1095" cy="8" r="6" fill="rgba(52,211,153,0.20)" /></g>
-          <g class="xmas-bulb xmas-bulb-d"><circle cx="1160" cy="7.5" r="2.7" fill="#FDE68A" /><circle cx="1160" cy="7.5" r="6" fill="rgba(253,230,138,0.22)" /></g>
+          <g class="xmas-bulb">
+            <circle cx="40" cy="7.5" r="2.7" fill="#FDE68A" />
+            <circle cx="40" cy="7.5" r="6" fill="rgba(253,230,138,0.22)" />
+          </g>
+          <g class="xmas-bulb xmas-bulb-b">
+            <circle cx="110" cy="8.5" r="2.6" fill="#FB7185" />
+            <circle cx="110" cy="8.5" r="6" fill="rgba(251,113,133,0.22)" />
+          </g>
+          <g class="xmas-bulb xmas-bulb-c">
+            <circle cx="190" cy="7.5" r="2.6" fill="#34D399" />
+            <circle cx="190" cy="7.5" r="6" fill="rgba(52,211,153,0.20)" />
+          </g>
+          <g class="xmas-bulb xmas-bulb-d">
+            <circle cx="265" cy="7.5" r="2.6" fill="#FDE68A" />
+            <circle cx="265" cy="7.5" r="6" fill="rgba(253,230,138,0.22)" />
+          </g>
+          <g class="xmas-bulb">
+            <circle cx="345" cy="8" r="2.6" fill="#BAE6FD" />
+            <circle cx="345" cy="8" r="6" fill="rgba(186,230,253,0.20)" />
+          </g>
+          <g class="xmas-bulb xmas-bulb-b">
+            <circle cx="420" cy="7.5" r="2.6" fill="#FB7185" />
+            <circle cx="420" cy="7.5" r="6" fill="rgba(251,113,133,0.22)" />
+          </g>
+          <g class="xmas-bulb xmas-bulb-c">
+            <circle cx="495" cy="8" r="2.7" fill="#FDE68A" />
+            <circle cx="495" cy="8" r="6" fill="rgba(253,230,138,0.22)" />
+          </g>
+          <g class="xmas-bulb xmas-bulb-d">
+            <circle cx="570" cy="7.5" r="2.6" fill="#34D399" />
+            <circle cx="570" cy="7.5" r="6" fill="rgba(52,211,153,0.20)" />
+          </g>
+          <g class="xmas-bulb">
+            <circle cx="645" cy="8" r="2.6" fill="#FB7185" />
+            <circle cx="645" cy="8" r="6" fill="rgba(251,113,133,0.22)" />
+          </g>
+          <g class="xmas-bulb xmas-bulb-b">
+            <circle cx="720" cy="7.5" r="2.7" fill="#FDE68A" />
+            <circle cx="720" cy="7.5" r="6" fill="rgba(253,230,138,0.22)" />
+          </g>
+          <g class="xmas-bulb xmas-bulb-c">
+            <circle cx="795" cy="8" r="2.6" fill="#BAE6FD" />
+            <circle cx="795" cy="8" r="6" fill="rgba(186,230,253,0.20)" />
+          </g>
+          <g class="xmas-bulb xmas-bulb-d">
+            <circle cx="870" cy="7.5" r="2.6" fill="#34D399" />
+            <circle cx="870" cy="7.5" r="6" fill="rgba(52,211,153,0.20)" />
+          </g>
+          <g class="xmas-bulb">
+            <circle cx="945" cy="8" r="2.7" fill="#FDE68A" />
+            <circle cx="945" cy="8" r="6" fill="rgba(253,230,138,0.22)" />
+          </g>
+          <g class="xmas-bulb xmas-bulb-b">
+            <circle cx="1020" cy="7.5" r="2.6" fill="#FB7185" />
+            <circle cx="1020" cy="7.5" r="6" fill="rgba(251,113,133,0.22)" />
+          </g>
+          <g class="xmas-bulb xmas-bulb-c">
+            <circle cx="1095" cy="8" r="2.6" fill="#34D399" />
+            <circle cx="1095" cy="8" r="6" fill="rgba(52,211,153,0.20)" />
+          </g>
+          <g class="xmas-bulb xmas-bulb-d">
+            <circle cx="1160" cy="7.5" r="2.7" fill="#FDE68A" />
+            <circle cx="1160" cy="7.5" r="6" fill="rgba(253,230,138,0.22)" />
+          </g>
         </svg>
       </div>
     </header>
@@ -837,32 +885,6 @@
           </button>
         </div>
 
-        <!-- Top HUD Bar: Plans (Plan A/B/C) + Credits + Conflict Status + Quick Exports -->
-        <div class="glass-panel sched-hud-bar">
-          <div id="schedPlanTabs" class="sched-plan-tabs" role="tablist" aria-label="Schedule Plans"></div>
-
-          <div class="sched-hud-right">
-            <div class="sched-stats-cluster">
-              <span id="schedCreditsBadge" class="sched-stat-pill">0 Credits &bull; 0 Courses</span>
-              <span id="schedConflictBadge" class="sched-stat-pill sched-stat-ok">No Conflicts</span>
-            </div>
-            <div class="sched-actions-cluster">
-              <button type="button" class="btn-glass btn-sm" onclick="copyAllScheduledCourseCodes()"
-                title="Copy all scheduled course codes for Jenzabar registration">
-                Copy Codes
-              </button>
-              <button type="button" class="btn-glass btn-sm" onclick="exportActiveScheduleIcs()"
-                title="Download .ics calendar file for Apple / Google Calendar">
-                Export .ics
-              </button>
-              <button type="button" class="btn-danger-glass btn-sm" onclick="clearActiveSchedulePlan()"
-                title="Clear all items from active plan">
-                Clear
-              </button>
-            </div>
-          </div>
-        </div>
-
         <!-- Builder Row: Jenzabar Course Search + Custom Personal Event Drawer -->
         <div class="sched-builder-grid">
           <!-- Left: Jenzabar Course Search & Filter -->
@@ -880,8 +902,8 @@
 
             <div class="sched-search-input-wrap">
               <input type="text" id="schedCourseSearchInput" class="input-glass sched-search-input"
-                placeholder="Search e.g. CS121, Calculus, Arpi, MWF 10:30..."
-                autocomplete="off" oninput="handleSchedulerSearchInput()" />
+                placeholder="Search e.g. CS121, Calculus, Arpi, MWF 10:30..." autocomplete="off"
+                oninput="handleSchedulerSearchInput()" />
               <button type="button" id="schedSearchClearBtn" class="sched-search-clear hidden"
                 onclick="clearSchedulerSearch()" aria-label="Clear search">&times;</button>
             </div>
@@ -900,12 +922,12 @@
             <div id="schedSearchResults" class="sched-search-results" aria-live="polite"></div>
           </div>
 
-          <!-- Right: Personal Planned Activity Builder (PicsArt Academy, Work, Gym, etc.) -->
+          <!-- Right: Personal Planned Activity Builder (Work, Gym, etc.) -->
           <div class="glass-panel sched-custom-panel">
             <div class="sched-panel-head sched-custom-head">
               <div>
                 <h2 id="schedCustomPanelTitle" class="sched-panel-title">Add Personal Plan</h2>
-                <p class="sched-panel-sub">Reserve time for PicsArt Academy, work, sports, or study blocks (Mon–Sun)</p>
+                <p class="sched-panel-sub">Reserve time for work, sports, other studies, etc. (Mon–Sun)</p>
               </div>
               <button type="button" id="schedCustomMobileToggleBtn" class="btn-glass btn-sm sched-custom-mobile-toggle"
                 onclick="toggleSchedulerCustomFormMobile()">
@@ -925,13 +947,20 @@
               <div>
                 <label class="field-label">Days of Week</label>
                 <div id="schedCustomDaysGroup" class="sched-weekday-chips" role="group" aria-label="Select days">
-                  <button type="button" class="sched-day-chip" data-day="MON" onclick="toggleSchedulerCustomDay('MON')">M</button>
-                  <button type="button" class="sched-day-chip" data-day="TUE" onclick="toggleSchedulerCustomDay('TUE')">T</button>
-                  <button type="button" class="sched-day-chip" data-day="WED" onclick="toggleSchedulerCustomDay('WED')">W</button>
-                  <button type="button" class="sched-day-chip" data-day="THU" onclick="toggleSchedulerCustomDay('THU')">TH</button>
-                  <button type="button" class="sched-day-chip" data-day="FRI" onclick="toggleSchedulerCustomDay('FRI')">F</button>
-                  <button type="button" class="sched-day-chip" data-day="SAT" onclick="toggleSchedulerCustomDay('SAT')">SA</button>
-                  <button type="button" class="sched-day-chip" data-day="SUN" onclick="toggleSchedulerCustomDay('SUN')">SU</button>
+                  <button type="button" class="sched-day-chip" data-day="MON"
+                    onclick="toggleSchedulerCustomDay('MON')">M</button>
+                  <button type="button" class="sched-day-chip" data-day="TUE"
+                    onclick="toggleSchedulerCustomDay('TUE')">T</button>
+                  <button type="button" class="sched-day-chip" data-day="WED"
+                    onclick="toggleSchedulerCustomDay('WED')">W</button>
+                  <button type="button" class="sched-day-chip" data-day="THU"
+                    onclick="toggleSchedulerCustomDay('THU')">TH</button>
+                  <button type="button" class="sched-day-chip" data-day="FRI"
+                    onclick="toggleSchedulerCustomDay('FRI')">F</button>
+                  <button type="button" class="sched-day-chip" data-day="SAT"
+                    onclick="toggleSchedulerCustomDay('SAT')">SA</button>
+                  <button type="button" class="sched-day-chip" data-day="SUN"
+                    onclick="toggleSchedulerCustomDay('SUN')">SU</button>
                 </div>
               </div>
 
@@ -954,17 +983,19 @@
                 </div>
                 <div>
                   <label class="field-label">Color</label>
-                  <div id="schedCustomColorGroup" class="sched-color-swatches" role="radiogroup" aria-label="Block color">
+                  <div id="schedCustomColorGroup" class="sched-color-swatches" role="radiogroup"
+                    aria-label="Block color">
                     <button type="button" class="sched-color-btn active" data-color="emerald"
-                      style="--sw-color:#10B981;" onclick="selectSchedulerCustomColor('emerald')" aria-label="Emerald"></button>
-                    <button type="button" class="sched-color-btn" data-color="violet"
-                      style="--sw-color:#8B5CF6;" onclick="selectSchedulerCustomColor('violet')" aria-label="Violet"></button>
-                    <button type="button" class="sched-color-btn" data-color="amber"
-                      style="--sw-color:#F59E0B;" onclick="selectSchedulerCustomColor('amber')" aria-label="Amber"></button>
-                    <button type="button" class="sched-color-btn" data-color="cyan"
-                      style="--sw-color:#06B6D4;" onclick="selectSchedulerCustomColor('cyan')" aria-label="Cyan"></button>
-                    <button type="button" class="sched-color-btn" data-color="rose"
-                      style="--sw-color:#EC4899;" onclick="selectSchedulerCustomColor('rose')" aria-label="Rose"></button>
+                      style="--sw-color:#10B981;" onclick="selectSchedulerCustomColor('emerald')"
+                      aria-label="Emerald"></button>
+                    <button type="button" class="sched-color-btn" data-color="violet" style="--sw-color:#8B5CF6;"
+                      onclick="selectSchedulerCustomColor('violet')" aria-label="Violet"></button>
+                    <button type="button" class="sched-color-btn" data-color="amber" style="--sw-color:#F59E0B;"
+                      onclick="selectSchedulerCustomColor('amber')" aria-label="Amber"></button>
+                    <button type="button" class="sched-color-btn" data-color="cyan" style="--sw-color:#06B6D4;"
+                      onclick="selectSchedulerCustomColor('cyan')" aria-label="Cyan"></button>
+                    <button type="button" class="sched-color-btn" data-color="rose" style="--sw-color:#EC4899;"
+                      onclick="selectSchedulerCustomColor('rose')" aria-label="Rose"></button>
                   </div>
                 </div>
               </div>
@@ -979,6 +1010,32 @@
                 </button>
               </div>
             </form>
+          </div>
+        </div>
+
+        <!-- Plan HUD Bar: Plans (Plan A/B/C) + Credits + Conflict Status + Quick Exports -->
+        <div class="glass-panel sched-hud-bar">
+          <div id="schedPlanTabs" class="sched-plan-tabs" role="tablist" aria-label="Schedule Plans"></div>
+
+          <div class="sched-hud-right">
+            <div class="sched-stats-cluster">
+              <span id="schedCreditsBadge" class="sched-stat-pill">0 Credits &bull; 0 Courses</span>
+              <span id="schedConflictBadge" class="sched-stat-pill sched-stat-ok">No Conflicts</span>
+            </div>
+            <div class="sched-actions-cluster">
+              <button type="button" class="btn-glass btn-sm" onclick="copyAllScheduledCourseCodes()"
+                title="Copy all scheduled course codes for Jenzabar registration">
+                Copy Codes
+              </button>
+              <button type="button" class="btn-glass btn-sm" onclick="exportActiveScheduleIcs()"
+                title="Download .ics calendar file for Apple / Google Calendar">
+                Export .ics
+              </button>
+              <button type="button" class="btn-danger-glass btn-sm" onclick="clearActiveSchedulePlan()"
+                title="Clear all items from active plan">
+                Clear
+              </button>
+            </div>
           </div>
         </div>
 
@@ -1042,7 +1099,8 @@
           </div>
 
           <!-- Mobile 7-Day Quick Switcher (M T W TH F SA SU) -->
-          <div id="schedMobileDayTabs" class="sched-mobile-day-tabs" role="tablist" aria-label="Select calendar day"></div>
+          <div id="schedMobileDayTabs" class="sched-mobile-day-tabs" role="tablist" aria-label="Select calendar day">
+          </div>
 
           <!-- Dynamic Calendar Grid / Mobile Day Timeline -->
           <div id="schedCalendarViewport" class="sched-calendar-viewport"></div>
@@ -1442,7 +1500,8 @@
           </div>
         </div>
 
-        <div id="anonGroupsCategoryBar" class="anon-groups-category-bar" role="tablist" aria-label="Group categories"></div>
+        <div id="anonGroupsCategoryBar" class="anon-groups-category-bar" role="tablist" aria-label="Group categories">
+        </div>
 
         <div id="anonGroupsGrid" class="anon-groups-grid"></div>
       </div>
