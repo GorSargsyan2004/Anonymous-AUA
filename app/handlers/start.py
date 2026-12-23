@@ -67,6 +67,11 @@ async def handle_start(
 
             await handle_getlink_deeplink(message=message, state=state, bot=bot)
             return
+        elif args in ("swap", "haveneed"):
+            from app.handlers.web_bridge import handle_swap_deeplink
+
+            await handle_swap_deeplink(message=message, state=state)
+            return
         elif args.startswith("sync_") or args.startswith("sync-"):
             from app.handlers.web_bridge import execute_sync_flow
 

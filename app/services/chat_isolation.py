@@ -22,6 +22,8 @@ _FSM_STATE_LABELS = {
     "InboxState:waiting_for_reply": "an Anonymous Inbox reply",
     "WebBridgeState:waiting_for_post_text": "an AUA Hub Anonymous Post (/post)",
     "WebBridgeState:waiting_for_sync_code": "an AUA Hub Sync code (/sync)",
+    "WebBridgeState:waiting_for_swap_text": "a Course Swap Have-Need post (/swap)",
+    "WebBridgeState:confirming_swap_contact": "confirming your Course Swap contact (/swap)",
     "VerificationState:waiting_for_email": "AUA Email Verification (/verify)",
     "VerificationState:waiting_for_code": "your AUA Verification OTP code",
     "SuggestionState:waiting_for_suggestion": "a Suggestion to Admins (/suggestion)",

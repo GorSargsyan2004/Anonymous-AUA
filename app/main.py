@@ -46,6 +46,7 @@ async def setup_bot_commands(bot: Bot) -> None:
         BotCommand(command="groups", description="Browse or create anonymous group chats 👥"),
         BotCommand(command="link", description="Receive anonymous messages & Q&A 🎭"),
         BotCommand(command="post", description="Publish anonymous post to AUA Hub 🌐"),
+        BotCommand(command="swap", description="Post course swap or giveaway to AUA Hub 🎓"),
         BotCommand(command="sync", description="Sync inbox & account with AUA Hub 🔄"),
         BotCommand(command="invite", description="Create direct 1-on-1 chat invite link 🔗"),
         BotCommand(command="next", description="Skip to next chat partner"),

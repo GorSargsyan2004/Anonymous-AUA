@@ -1600,24 +1600,51 @@ async def get_or_create_web_user_persistent_invite_link(
 
 async def create_have_need_post(
     session: AsyncSession,
-    web_user_id: int,
-    have_course_id: int,
-    need_course_id: int,
-    contact_dm: str,
+    web_user_id: Optional[int] = None,
+    have_course_id: Optional[int] = None,
+    need_course_id: Optional[int] = None,
+    contact_dm: str = "",
     notes: Optional[str] = None,
     notify_email: bool = True,
     is_anonymous: bool = False,
+    telegram_user_id: Optional[int] = None,
+    source: str = "web",
+    guest_name: Optional[str] = None,
+    guest_token_hash: Optional[str] = None,
+    have_items: Optional[List[Dict[str, Any]]] = None,
+    need_items: Optional[List[Dict[str, Any]]] = None,
+    need_criteria: Optional[Dict[str, Any]] = None,
+    expires_at: Optional[datetime] = None,
 ) -> HaveNeedPost:
-    """Create a new Have-Need course section exchange listing."""
+    """Create a new Have-Need v2 course section swap or giveaway listing."""
+    if have_course_id is None and have_items:
+        for it in have_items:
+            if it.get("course_id"):
+                have_course_id = int(it["course_id"])
+                break
+    if need_course_id is None and need_items:
+        for it in need_items:
+            if it.get("course_id"):
+                need_course_id = int(it["course_id"])
+                break
+
     post = HaveNeedPost(
         web_user_id=web_user_id,
+        telegram_user_id=telegram_user_id,
+        source=(source or "web")[:24],
+        guest_name=guest_name.strip()[:64] if guest_name and guest_name.strip() else None,
+        guest_token_hash=guest_token_hash,
         have_course_id=have_course_id,
         need_course_id=need_course_id,
+        have_items_json=json.dumps(have_items or [], ensure_ascii=False),
+        need_items_json=json.dumps(need_items or [], ensure_ascii=False),
+        need_criteria_json=json.dumps(need_criteria or {}, ensure_ascii=False),
         contact_dm=contact_dm.strip()[:128],
-        notes=notes.strip()[:500] if notes else None,
+        notes=notes.strip()[:500] if notes and notes.strip() else None,
         is_anonymous=bool(is_anonymous),
         notify_email=bool(notify_email),
         is_active=True,
+        expires_at=expires_at,
     )
     session.add(post)
     await session.commit()
@@ -1639,10 +1666,21 @@ async def list_have_need_posts(
     have_course_id: Optional[int] = None,
     need_course_id: Optional[int] = None,
     only_user_id: Optional[int] = None,
+    only_telegram_user_id: Optional[int] = None,
+    guest_token_hashes: Optional[List[str]] = None,
+    have_query: str = "",
+    need_query: str = "",
+    category_filter: str = "all",
     include_anonymous: bool = True,
-    limit: int = 100,
+    limit: int = 150,
 ) -> List[HaveNeedPost]:
-    """List active Have-Need posts with eager-loaded course and user details."""
+    """List active, non-expired Have-Need posts with flexible v2 search and category filtering."""
+    from app.services.have_need_engine import (
+        extract_post_structured_data,
+        parse_schedule_meetings_simple,
+    )
+
+    now_utc = datetime.now(timezone.utc)
     stmt = (
         select(HaveNeedPost)
         .options(
@@ -1650,10 +1688,23 @@ async def list_have_need_posts(
             selectinload(HaveNeedPost.have_course),
             selectinload(HaveNeedPost.need_course),
         )
-        .where(HaveNeedPost.is_active.is_(True))
+        .where(
+            HaveNeedPost.is_active.is_(True),
+            or_(HaveNeedPost.expires_at.is_(None), HaveNeedPost.expires_at > now_utc),
+        )
     )
-    if only_user_id is not None:
-        stmt = stmt.where(HaveNeedPost.web_user_id == only_user_id)
+
+    if only_user_id is not None or only_telegram_user_id is not None or guest_token_hashes:
+        owner_conds = []
+        if only_user_id is not None:
+            owner_conds.append(HaveNeedPost.web_user_id == only_user_id)
+        if only_telegram_user_id is not None:
+            owner_conds.append(HaveNeedPost.telegram_user_id == only_telegram_user_id)
+        if guest_token_hashes:
+            owner_conds.append(HaveNeedPost.guest_token_hash.in_(guest_token_hashes))
+        if owner_conds:
+            stmt = stmt.where(or_(*owner_conds))
+
     if not include_anonymous:
         stmt = stmt.where(HaveNeedPost.is_anonymous.is_(False))
     if have_course_id is not None:
@@ -1664,48 +1715,116 @@ async def list_have_need_posts(
     stmt = stmt.order_by(HaveNeedPost.created_at.desc()).limit(limit)
     posts = list((await session.execute(stmt)).scalars().all())
 
-    if search_query and search_query.strip():
-        sq = search_query.strip().lower()
-        filtered = []
-        for p in posts:
-            hc = p.have_course
-            nc = p.need_course
-            haystack = " ".join(
-                filter(
-                    None,
-                    [
-                        hc.course_code if hc else "",
-                        hc.course_title if hc else "",
-                        hc.section if hc else "",
-                        hc.instructor if hc else "",
-                        nc.course_code if nc else "",
-                        nc.course_title if nc else "",
-                        nc.section if nc else "",
-                        nc.instructor if nc else "",
-                        p.contact_dm,
-                        p.notes or "",
-                    ],
-                )
-            ).lower()
-            if sq in haystack:
-                filtered.append(p)
-        return filtered
+    sq = (search_query or "").strip().lower()
+    hq = (have_query or "").strip().lower()
+    nq = (need_query or "").strip().lower()
+    cat = (category_filter or "all").strip().lower()
 
-    return posts
+    if not sq and not hq and not nq and cat in ("", "all"):
+        return posts
+
+    gened_codes: set[str] = set()
+    if cat == "gened":
+        ge_rows = (await session.execute(select(GenEdCatalogCourse.course_code))).scalars().all()
+        gened_codes = {str(x).upper() for x in ge_rows}
+
+    filtered: List[HaveNeedPost] = []
+    for p in posts:
+        h_items, n_items, crit = extract_post_structured_data(p)
+        have_blob = " ".join(
+            f"{it.get('course_code','')} {it.get('section','')} {it.get('title','')} {it.get('instructor','')} {it.get('schedule_times','')} {it.get('label','')}"
+            for it in h_items
+        ).lower()
+        need_blob = " ".join(
+            f"{it.get('course_code','')} {it.get('section','')} {it.get('title','')} {it.get('instructor','')} {it.get('schedule_times','')} {it.get('label','')}"
+            for it in n_items
+        ).lower()
+        crit_blob = " ".join(
+            filter(
+                None,
+                [
+                    "giveaway free drop" if crit.get("is_giveaway") else "",
+                    "suggestions open" if crit.get("open_to_suggestions") else "",
+                    "gened general education " + " ".join(crit.get("gened_areas") or []) if crit.get("any_gened") else "",
+                    crit.get("days_pattern") if crit.get("days_pattern") != "any" else "",
+                ],
+            )
+        ).lower()
+        full_blob = f"{have_blob} {need_blob} {crit_blob} {(p.notes or '').lower()} {(p.contact_dm or '').lower()}"
+
+        if sq and not all(tok in full_blob for tok in sq.split()):
+            continue
+        if hq and not all(tok in have_blob for tok in hq.split()):
+            continue
+        if nq and not all(tok in f"{need_blob} {crit_blob}" for tok in nq.split()):
+            continue
+
+        if cat == "giveaway" and not crit.get("is_giveaway"):
+            continue
+        elif cat == "suggestions" and not crit.get("open_to_suggestions"):
+            continue
+        elif cat == "gened":
+            has_ge = bool(crit.get("any_gened")) or any(
+                str(it.get("course_code") or "").upper() in gened_codes
+                for it in (h_items + n_items)
+            )
+            if not has_ge:
+                continue
+        elif cat in ("mwf", "tth"):
+            target_days = {"MON", "WED", "FRI"} if cat == "mwf" else {"TUE", "THU"}
+            day_ok = crit.get("days_pattern") == cat
+            if not day_ok:
+                for it in h_items:
+                    mtgs = parse_schedule_meetings_simple(it.get("raw_schedule_times") or it.get("schedule_times") or "")
+                    if mtgs and {m[0] for m in mtgs}.issubset(target_days):
+                        day_ok = True
+                        break
+            if not day_ok:
+                continue
+
+        filtered.append(p)
+
+    return filtered
+
+
+def _verify_post_ownership(
+    post: HaveNeedPost,
+    web_user_id: Optional[int] = None,
+    telegram_user_id: Optional[int] = None,
+    manage_token: Optional[str] = None,
+) -> bool:
+    from app.services.have_need_engine import hash_guest_manage_token
+
+    if web_user_id is not None and post.web_user_id is not None and int(post.web_user_id) == int(web_user_id):
+        return True
+    if telegram_user_id is not None and post.telegram_user_id is not None and int(post.telegram_user_id) == int(telegram_user_id):
+        return True
+    if manage_token and post.guest_token_hash:
+        cand_hash = hash_guest_manage_token(manage_token)
+        if hmac.compare_digest(cand_hash, post.guest_token_hash):
+            return True
+    return False
 
 
 async def update_have_need_post(
     session: AsyncSession,
     post_id: int,
-    web_user_id: int,
+    web_user_id: Optional[int] = None,
     have_course_id: Optional[int] = None,
     need_course_id: Optional[int] = None,
     contact_dm: Optional[str] = None,
     notes: Optional[str] = None,
     notify_email: Optional[bool] = None,
     is_anonymous: Optional[bool] = None,
+    telegram_user_id: Optional[int] = None,
+    manage_token: Optional[str] = None,
+    guest_name: Optional[str] = None,
+    have_items: Optional[List[Dict[str, Any]]] = None,
+    need_items: Optional[List[Dict[str, Any]]] = None,
+    need_criteria: Optional[Dict[str, Any]] = None,
+    is_active: Optional[bool] = None,
 ) -> Optional[HaveNeedPost]:
-    """Update a user's own Have-Need listing."""
+    """Update a user's or guest's Have-Need listing."""
     stmt = (
         select(HaveNeedPost)
         .options(
@@ -1713,16 +1832,33 @@ async def update_have_need_post(
             selectinload(HaveNeedPost.have_course),
             selectinload(HaveNeedPost.need_course),
         )
-        .where(HaveNeedPost.id == post_id, HaveNeedPost.web_user_id == web_user_id)
+        .where(HaveNeedPost.id == post_id)
     )
     post = (await session.execute(stmt)).scalar_one_or_none()
-    if not post:
+    if not post or not _verify_post_ownership(post, web_user_id, telegram_user_id, manage_token):
         return None
 
-    if have_course_id is not None:
+    if have_items is not None:
+        post.have_items_json = json.dumps(have_items, ensure_ascii=False)
+        first_h = next((int(it["course_id"]) for it in have_items if it.get("course_id")), None)
+        post.have_course_id = first_h
+    elif have_course_id is not None:
         post.have_course_id = have_course_id
-    if need_course_id is not None:
+
+    if need_items is not None:
+        post.need_items_json = json.dumps(need_items, ensure_ascii=False)
+        first_n = next((int(it["course_id"]) for it in need_items if it.get("course_id")), None)
+        post.need_course_id = first_n
+    elif need_course_id is not None:
         post.need_course_id = need_course_id
+
+    if need_criteria is not None:
+        post.need_criteria_json = json.dumps(need_criteria, ensure_ascii=False)
+        if need_criteria.get("is_giveaway"):
+            post.need_course_id = None
+
+    if guest_name is not None:
+        post.guest_name = guest_name.strip()[:64] or None
     if contact_dm is not None and contact_dm.strip():
         post.contact_dm = contact_dm.strip()[:128]
     if notes is not None:
@@ -1731,10 +1867,11 @@ async def update_have_need_post(
         post.notify_email = bool(notify_email)
     if is_anonymous is not None:
         post.is_anonymous = bool(is_anonymous)
+    if is_active is not None:
+        post.is_active = bool(is_active)
 
     post.updated_at = datetime.now(timezone.utc)
     await session.commit()
-    # Reload relationships
     stmt_reload = (
         select(HaveNeedPost)
         .options(
@@ -1750,17 +1887,19 @@ async def update_have_need_post(
 async def delete_have_need_post(
     session: AsyncSession,
     post_id: int,
-    web_user_id: int,
+    web_user_id: Optional[int] = None,
+    telegram_user_id: Optional[int] = None,
+    manage_token: Optional[str] = None,
 ) -> bool:
-    """Delete a user's own Have-Need listing."""
-    res = await session.execute(
-        delete(HaveNeedPost).where(
-            HaveNeedPost.id == post_id,
-            HaveNeedPost.web_user_id == web_user_id,
-        )
-    )
+    """Delete a user's or guest's Have-Need listing after verifying ownership."""
+    stmt = select(HaveNeedPost).where(HaveNeedPost.id == post_id)
+    post = (await session.execute(stmt)).scalar_one_or_none()
+    if not post or not _verify_post_ownership(post, web_user_id, telegram_user_id, manage_token):
+        return False
+
+    await session.execute(delete(HaveNeedPost).where(HaveNeedPost.id == post_id))
     await session.commit()
-    return (res.rowcount or 0) > 0
+    return True
 
 
 # ==============================================================================
@@ -3210,6 +3349,47 @@ async def list_user_notifications(
     return list(result.scalars().all())
 
 
+async def find_smart_have_need_matches(
+    session: AsyncSession,
+    target_post: HaveNeedPost,
+    format_fn: Optional[Any] = None,
+) -> List[Tuple[HaveNeedPost, str]]:
+    """Find active, non-expired Have-Need posts matching `target_post` via v2 multi-item/criteria/giveaway engine."""
+    from app.services.have_need_engine import evaluate_posts_match
+
+    now_utc = datetime.now(timezone.utc)
+    stmt = (
+        select(HaveNeedPost)
+        .options(
+            selectinload(HaveNeedPost.web_user),
+            selectinload(HaveNeedPost.have_course),
+            selectinload(HaveNeedPost.need_course),
+        )
+        .where(
+            and_(
+                HaveNeedPost.is_active.is_(True),
+                HaveNeedPost.id != target_post.id,
+                or_(HaveNeedPost.expires_at.is_(None), HaveNeedPost.expires_at > now_utc),
+            )
+        )
+        .order_by(HaveNeedPost.created_at.desc())
+        .limit(250)
+    )
+    candidates = list((await session.execute(stmt)).scalars().all())
+    if not candidates:
+        return []
+
+    ge_rows = await list_gened_catalog_courses(session)
+    gened_by_code = {c.course_code.upper(): serialize_gened_catalog_course(c) for c in ge_rows}
+
+    matched: List[Tuple[HaveNeedPost, str]] = []
+    for cand in candidates:
+        kind = evaluate_posts_match(target_post, cand, gened_by_code=gened_by_code, format_fn=format_fn)
+        if kind:
+            matched.append((cand, kind))
+    return matched
+
+
 async def get_unread_notification_count(
     session: AsyncSession,
     recipient_id: int,
@@ -3294,6 +3474,47 @@ async def find_reciprocal_have_need_matches(
     )
     result = await session.execute(stmt)
     return list(result.scalars().all())
+
+
+async def find_smart_have_need_matches(
+    session: AsyncSession,
+    target_post: HaveNeedPost,
+    format_fn: Optional[Any] = None,
+) -> List[Tuple[HaveNeedPost, str]]:
+    """Find active, non-expired Have-Need posts matching `target_post` via v2 multi-item/criteria/giveaway engine."""
+    from app.services.have_need_engine import evaluate_posts_match
+
+    now_utc = datetime.now(timezone.utc)
+    stmt = (
+        select(HaveNeedPost)
+        .options(
+            selectinload(HaveNeedPost.web_user),
+            selectinload(HaveNeedPost.have_course),
+            selectinload(HaveNeedPost.need_course),
+        )
+        .where(
+            and_(
+                HaveNeedPost.is_active.is_(True),
+                HaveNeedPost.id != target_post.id,
+                or_(HaveNeedPost.expires_at.is_(None), HaveNeedPost.expires_at > now_utc),
+            )
+        )
+        .order_by(HaveNeedPost.created_at.desc())
+        .limit(250)
+    )
+    candidates = list((await session.execute(stmt)).scalars().all())
+    if not candidates:
+        return []
+
+    ge_rows = await list_gened_catalog_courses(session)
+    gened_by_code = {c.course_code.upper(): serialize_gened_catalog_course(c) for c in ge_rows}
+
+    matched: List[Tuple[HaveNeedPost, str]] = []
+    for cand in candidates:
+        kind = evaluate_posts_match(target_post, cand, gened_by_code=gened_by_code, format_fn=format_fn)
+        if kind:
+            matched.append((cand, kind))
+    return matched
 
 
 # ==============================================================================
@@ -3604,6 +3825,47 @@ async def list_user_courses(
     )
     result = await session.execute(stmt)
     return list(result.scalars().all())
+
+
+async def find_smart_have_need_matches(
+    session: AsyncSession,
+    target_post: HaveNeedPost,
+    format_fn: Optional[Any] = None,
+) -> List[Tuple[HaveNeedPost, str]]:
+    """Find active, non-expired Have-Need posts matching `target_post` via v2 multi-item/criteria/giveaway engine."""
+    from app.services.have_need_engine import evaluate_posts_match
+
+    now_utc = datetime.now(timezone.utc)
+    stmt = (
+        select(HaveNeedPost)
+        .options(
+            selectinload(HaveNeedPost.web_user),
+            selectinload(HaveNeedPost.have_course),
+            selectinload(HaveNeedPost.need_course),
+        )
+        .where(
+            and_(
+                HaveNeedPost.is_active.is_(True),
+                HaveNeedPost.id != target_post.id,
+                or_(HaveNeedPost.expires_at.is_(None), HaveNeedPost.expires_at > now_utc),
+            )
+        )
+        .order_by(HaveNeedPost.created_at.desc())
+        .limit(250)
+    )
+    candidates = list((await session.execute(stmt)).scalars().all())
+    if not candidates:
+        return []
+
+    ge_rows = await list_gened_catalog_courses(session)
+    gened_by_code = {c.course_code.upper(): serialize_gened_catalog_course(c) for c in ge_rows}
+
+    matched: List[Tuple[HaveNeedPost, str]] = []
+    for cand in candidates:
+        kind = evaluate_posts_match(target_post, cand, gened_by_code=gened_by_code, format_fn=format_fn)
+        if kind:
+            matched.append((cand, kind))
+    return matched
 
 
 async def create_user_course(

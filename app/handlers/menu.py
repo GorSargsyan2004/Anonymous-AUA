@@ -367,6 +367,7 @@ async def handle_menu_web_callback(callback: CallbackQuery, state: FSMContext) -
         "🌐 <b>AUA Hub Web Integration</b>\n"
         "━━━━━━━━━━━━━━━━━━━━━━━━━━\n"
         "Connect your Telegram bot with <b>auahub.am</b>:\n\n"
+        "• <b>Course Swap (/swap):</b> Post Have-Need swaps or giveaways to AUA Hub without registering on the site + get instant DM match alerts!\n"
         "• <b>Publish Anonymous Post:</b> Post directly to AUA Hub's Anonymous Posts feed.\n"
         "• <b>Sync Account & Inbox:</b> Link your web account, sync your anonymous inbox, and auto-verify your AUA student badge 🎓.\n"
         "• <b>Web / Tor Drop:</b> Zero-JS, zero-cookie posting portal (works on Tor Browser Safest mode)."

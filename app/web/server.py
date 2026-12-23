@@ -79,6 +79,7 @@ from app.database.web_crud import (
     delete_user_course,
     edit_spam_chat_message,
     find_reciprocal_have_need_matches,
+    find_smart_have_need_matches,
     generate_web_sync_code,
     get_active_semester_label,
     get_anon_comment_reactions_map,
@@ -950,11 +951,27 @@ def serialize_course(c: Course) -> Dict[str, Any]:
     }
 
 
-def serialize_have_need(p: HaveNeedPost, current_user_id: Optional[int] = None) -> Dict[str, Any]:
+def serialize_have_need(
+    p: HaveNeedPost,
+    current_user_id: Optional[int] = None,
+    guest_token_hashes: Optional[Set[str]] = None,
+) -> Dict[str, Any]:
+    from app.services.have_need_engine import (
+        extract_post_structured_data,
+        summarize_items_short,
+        summarize_need_short,
+    )
+
     u = p.web_user
-    is_deleted = getattr(u, "is_deleted", False) or (u and u.name == "Deleted Account")
-    is_owner = bool(current_user_id and p.web_user_id == current_user_id and not is_deleted)
+    is_deleted = bool(u and (getattr(u, "is_deleted", False) or u.name == "Deleted Account"))
+    is_guest_owner = bool(
+        guest_token_hashes and getattr(p, "guest_token_hash", None) in guest_token_hashes
+    )
+    is_owner = bool(
+        (current_user_id and p.web_user_id == current_user_id and not is_deleted) or is_guest_owner
+    )
     is_anon = bool(getattr(p, "is_anonymous", False))
+    src = getattr(p, "source", "web") or "web"
 
     if is_anon:
         author_dict = {
@@ -967,28 +984,59 @@ def serialize_have_need(p: HaveNeedPost, current_user_id: Optional[int] = None) 
             "is_alumni": False,
             "is_deleted": False,
             "is_anonymous": True,
+            "is_guest": src == "web_guest",
+            "source": src,
         }
-    else:
+    elif u is not None:
         author_dict = {
-            "id": u.id if u else p.web_user_id,
-            "name": "Deleted Account" if is_deleted else (u.name if u else "AUA Student"),
-            "bio": "" if is_deleted else ((u.bio or "") if u else ""),
-            "avatar_url": "/static/bot-logo.svg" if is_deleted else ((u.avatar_url or "") if u else ""),
-            "inbox_link": "" if is_deleted else ((u.inbox_link or "") if u else ""),
-            "is_bot_synced": False if is_deleted else bool(u and u.telegram_user_id is not None),
-            "is_alumni": False if is_deleted else bool(u and u.email.lower().endswith("@alumni.aua.am")),
+            "id": u.id,
+            "name": "Deleted Account" if is_deleted else u.name,
+            "bio": "" if is_deleted else (u.bio or ""),
+            "avatar_url": "/static/bot-logo.svg" if is_deleted else (u.avatar_url or ""),
+            "inbox_link": "" if is_deleted else (u.inbox_link or ""),
+            "is_bot_synced": False if is_deleted else bool(u.telegram_user_id is not None),
+            "is_alumni": False if is_deleted else bool(u.email.lower().endswith("@alumni.aua.am")),
             "is_deleted": is_deleted,
             "is_anonymous": False,
+            "is_guest": False,
+            "source": src,
         }
+    else:
+        fallback_name = getattr(p, "guest_name", None) or (
+            "Telegram Student" if src == "telegram" else "AUA Student (Guest)"
+        )
+        author_dict = {
+            "id": None,
+            "name": fallback_name,
+            "bio": "",
+            "avatar_url": "",
+            "inbox_link": "",
+            "is_bot_synced": src == "telegram",
+            "is_alumni": False,
+            "is_deleted": False,
+            "is_anonymous": False,
+            "is_guest": True,
+            "source": src,
+        }
+
+    have_items, need_items, need_criteria = extract_post_structured_data(p, format_fn=format_schedule_times)
 
     return {
         "id": p.id,
         "web_user_id": (p.web_user_id if is_owner else None) if is_anon else p.web_user_id,
+        "source": src,
         "is_owner": is_owner,
+        "is_guest_owner": is_guest_owner,
         "is_anonymous": is_anon,
+        "is_giveaway": bool(need_criteria.get("is_giveaway")),
         "author": author_dict,
         "have_course": serialize_course(p.have_course) if p.have_course else None,
         "need_course": serialize_course(p.need_course) if p.need_course else None,
+        "have_items": have_items,
+        "need_items": need_items,
+        "need_criteria": need_criteria,
+        "have_summary": summarize_items_short(have_items, "Course"),
+        "need_summary": summarize_need_short(need_items, need_criteria),
         "contact_dm": "" if is_deleted else p.contact_dm,
         "notes": p.notes or "",
         "notify_email": bool(getattr(p, "notify_email", True)),
@@ -2377,26 +2425,53 @@ async def api_get_courses(request: web.Request) -> web.Response:
     )
 
 
+def _extract_guest_token_hashes_from_request(request: web.Request) -> Set[str]:
+    from app.services.have_need_engine import hash_guest_manage_token
+
+    raw_hdr = (request.headers.get("X-Guest-Manage-Tokens") or "").strip()
+    if not raw_hdr:
+        return set()
+    out: Set[str] = set()
+    for tok in raw_hdr.split(",")[:30]:
+        t = tok.strip()
+        if len(t) >= 16:
+            out.add(hash_guest_manage_token(t))
+    return out
+
+
 @routes.get("/api/have-need")
 async def api_list_have_need(request: web.Request) -> web.Response:
     user = await get_current_web_user(request)
     q = (request.query.get("q") or "").strip()
+    have_q = (request.query.get("have_q") or "").strip()
+    need_q = (request.query.get("need_q") or "").strip()
+    cat_filter = (request.query.get("filter") or "all").strip().lower()
     mine = request.query.get("mine") == "1"
+    guest_hashes = _extract_guest_token_hashes_from_request(request)
 
     only_user_id = user.id if (mine and user) else None
-    if mine and not user:
-        return web.json_response({"error": "Sign in to view your own posts."}, status=401)
+    if mine and not user and not guest_hashes:
+        return web.json_response(
+            {"semester": "Current Semester", "posts": [], "my_persistent_invite_link": None, "is_bot_synced": False}
+        )
 
     async with get_db_session() as session:
         sem_label = await get_active_semester_label(session)
         posts = await list_have_need_posts(
             session=session,
             search_query=q,
+            have_query=have_q,
+            need_query=need_q,
+            category_filter=cat_filter,
             only_user_id=only_user_id,
-            limit=150,
+            guest_token_hashes=list(guest_hashes) if mine else None,
+            limit=180,
         )
         current_uid = user.id if user else None
-        serialized = [serialize_have_need(p, current_user_id=current_uid) for p in posts]
+        serialized = [
+            serialize_have_need(p, current_user_id=current_uid, guest_token_hashes=guest_hashes)
+            for p in posts
+        ]
         my_persistent_invite_link = (
             await get_web_user_persistent_invite_link(session, user) if user else None
         )
@@ -2411,251 +2486,523 @@ async def api_list_have_need(request: web.Request) -> web.Response:
     )
 
 
-async def _process_have_need_matches(
+def _display_name_for_have_need_post(p: HaveNeedPost) -> str:
+    if getattr(p, "is_anonymous", False):
+        return "Anonymous AUA Student"
+    if p.web_user and not getattr(p.web_user, "is_deleted", False):
+        return p.web_user.name
+    return getattr(p, "guest_name", None) or "AUA Student"
+
+
+async def _send_telegram_have_need_match_dm(
+    bot: Any,
+    tg_user_id: int,
+    match_kind: str,
+    my_have_short: str,
+    my_need_short: str,
+    partner_name: str,
+    partner_have_short: str,
+    partner_need_short: str,
+    partner_contact: str,
+    partner_notes: Optional[str],
+) -> None:
+    if not bot or not tg_user_id:
+        return
+    import html as _h
+
+    headline = (
+        "🎁 <b>Course Giveaway Match on AUA Hub!</b>"
+        if match_kind == "giveaway"
+        else "🔄 <b>Course Swap Match Found on AUA Hub!</b>"
+    )
+    contact_clean = (partner_contact or "").strip()
+    if contact_clean.startswith("@"):
+        contact_html = f"<a href=\"https://t.me/{_h.escape(contact_clean.lstrip('@'))}\">{_h.escape(contact_clean)}</a>"
+    elif contact_clean.startswith("http://") or contact_clean.startswith("https://"):
+        contact_html = f"<a href=\"{_h.escape(contact_clean)}\">{_h.escape(contact_clean)}</a>"
+    else:
+        contact_html = f"<code>{_h.escape(contact_clean)}</code>"
+
+    note_line = f"\n💬 <b>Note:</b> {_h.escape(partner_notes)}" if partner_notes else ""
+    msg_html = (
+        f"{headline}\n"
+        f"━━━━━━━━━━━━━━━━━━━━━━━━━━\n"
+        f"👤 <b>Student:</b> {_h.escape(partner_name)}\n"
+        f"📘 <b>They Have:</b> {_h.escape(partner_have_short)}\n"
+        f"📗 <b>They Need:</b> {_h.escape(partner_need_short)}\n"
+        f"📩 <b>Contact:</b> {contact_html}{note_line}\n"
+        f"━━━━━━━━━━━━━━━━━━━━━━━━━━\n"
+        f"<i>Matched against your listing ({_h.escape(my_have_short)} ⇄ {_h.escape(my_need_short)}). "
+        f"Manage via /swap or auahub.am/#have-need</i>"
+    )
+    try:
+        await bot.send_message(
+            chat_id=int(tg_user_id),
+            text=msg_html,
+            parse_mode="HTML",
+            disable_web_page_preview=True,
+        )
+    except Exception as exc:
+        logger.debug("Could not send Telegram Have-Need match DM to %s: %s", tg_user_id, exc)
+
+
+async def process_have_need_matches(
     session: AsyncSession,
     post: HaveNeedPost,
-    user: WebUser,
+    user: Optional[WebUser] = None,
+    bot: Optional[Any] = None,
 ) -> int:
-    """Detect reciprocal Have-Need swap matches, create in-app notifications, broadcast WebSocket
-    alerts, and send email notifications to users who opted into `notify_email`.
-    """
-    hc = post.have_course or await session.get(Course, post.have_course_id)
-    nc = post.need_course or await session.get(Course, post.need_course_id)
-    if not hc or not nc:
-        return 0
-
-    matches = await find_reciprocal_have_need_matches(
-        session=session,
-        have_course_id=post.have_course_id,
-        need_course_id=post.need_course_id,
-        exclude_user_id=user.id,
+    """Detect v2 multi-item, criteria & giveaway Have-Need matches and dispatch Web, Email & Telegram alerts."""
+    from app.services.have_need_engine import (
+        extract_post_structured_data,
+        summarize_items_short,
+        summarize_need_short,
     )
 
-    my_have_short = f"{hc.course_code} [Sec {hc.section}]"
-    my_need_short = f"{nc.course_code} [Sec {nc.section}]"
-    my_have_full = f"{hc.course_code} (Sec {hc.section}) — {hc.course_title}"
-    my_need_full = f"{nc.course_code} (Sec {nc.section}) — {nc.course_title}"
-    post_is_anon = bool(getattr(post, "is_anonymous", False))
-    poster_display_name = "Anonymous AUA Student" if post_is_anon else user.name
+    my_h, my_n, my_c = extract_post_structured_data(post, format_fn=format_schedule_times)
+    if not my_h:
+        return 0
 
-    for m_post in matches:
+    matches = await find_smart_have_need_matches(
+        session=session,
+        target_post=post,
+        format_fn=format_schedule_times,
+    )
+    if not matches:
+        return 0
+
+    my_have_short = summarize_items_short(my_h, "Course")
+    my_need_short = summarize_need_short(my_n, my_c)
+    poster_display_name = _display_name_for_have_need_post(post)
+    post_is_anon = bool(getattr(post, "is_anonymous", False))
+    my_tg_id = post.telegram_user_id or (user.telegram_user_id if user else None)
+
+    notified_count = 0
+    for m_post, match_kind in matches:
         partner = m_post.web_user
-        if not partner or getattr(partner, "is_deleted", False):
+        if partner and getattr(partner, "is_deleted", False):
             continue
 
+        p_h, p_n, p_c = extract_post_structured_data(m_post, format_fn=format_schedule_times)
+        p_have_short = summarize_items_short(p_h, "Course")
+        p_need_short = summarize_need_short(p_n, p_c)
+        partner_display_name = _display_name_for_have_need_post(m_post)
         m_post_is_anon = bool(getattr(m_post, "is_anonymous", False))
-        partner_display_name = "Anonymous AUA Student" if m_post_is_anon else partner.name
+        partner_tg_id = m_post.telegram_user_id or (partner.telegram_user_id if partner else None)
+        notified_count += 1
 
-        p_hc = m_post.have_course or nc
-        p_nc = m_post.need_course or hc
-        p_have_short = f"{p_hc.course_code} [Sec {p_hc.section}]"
-        p_need_short = f"{p_nc.course_code} [Sec {p_nc.section}]"
-        p_have_full = f"{p_hc.course_code} (Sec {p_hc.section}) — {p_hc.course_title}"
-        p_need_full = f"{p_nc.course_code} (Sec {p_nc.section}) — {p_nc.course_title}"
+        title_prefix = "Giveaway Match" if match_kind == "giveaway" else "Swap Match"
 
-        # 1. In-app notification + live WebSocket alert for the partner (existing listing owner)
-        p_notif = await create_user_notification(
-            session=session,
-            recipient_id=partner.id,
-            sender_id=None if post_is_anon else user.id,
-            category="have_need_match",
-            title=f"Swap Match: {p_have_short} ⇄ {p_need_short}",
-            content=(
-                f"Reciprocal match found with {poster_display_name}! "
-                f"They have {p_need_short} and need {p_have_short}. Contact: {post.contact_dm}"
-            ),
-            target_type="have_need",
-            target_id=str(post.id),
-            extra_data={
-                "post_id": m_post.id,
-                "matched_post_id": post.id,
-                "partner_name": poster_display_name,
-                "partner_dm": post.contact_dm,
-                "have_code": p_hc.course_code,
-                "need_code": p_nc.course_code,
-                "have_course_code": p_hc.course_code,
-                "need_course_code": p_nc.course_code,
-            },
-        )
-        p_unread = await get_unread_notification_count(session, partner.id)
-        await broadcast_ws_event(
-            {
-                "type": "new_notification",
-                "recipient_id": partner.id,
-                "notification": serialize_user_notification(p_notif),
-                "unread_count": p_unread,
-            }
-        )
+        # 1. Notify existing listing owner (Web Notification + Email + Telegram DM)
+        if partner:
+            p_notif = await create_user_notification(
+                session=session,
+                recipient_id=partner.id,
+                sender_id=None if (post_is_anon or not user) else user.id,
+                category="have_need_match",
+                title=f"{title_prefix}: {p_have_short} ⇄ {p_need_short}",
+                content=(
+                    f"Match found with {poster_display_name}! "
+                    f"They have {my_have_short} ({my_need_short}). Contact: {post.contact_dm}"
+                ),
+                target_type="have_need",
+                target_id=str(post.id),
+                extra_data={
+                    "post_id": m_post.id,
+                    "matched_post_id": post.id,
+                    "match_kind": match_kind,
+                    "partner_name": poster_display_name,
+                    "partner_dm": post.contact_dm,
+                    "have_code": p_have_short,
+                    "need_code": p_need_short,
+                },
+            )
+            p_unread = await get_unread_notification_count(session, partner.id)
+            await broadcast_ws_event(
+                {
+                    "type": "new_notification",
+                    "recipient_id": partner.id,
+                    "notification": serialize_user_notification(p_notif),
+                    "unread_count": p_unread,
+                }
+            )
+            if getattr(m_post, "notify_email", True) and partner.email:
+                asyncio.create_task(
+                    send_have_need_match_email(
+                        to_email=partner.email,
+                        recipient_name=partner.name,
+                        partner_name=poster_display_name,
+                        partner_contact_dm=post.contact_dm,
+                        partner_notes=post.notes,
+                        my_have_label=p_have_short,
+                        my_need_label=p_need_short,
+                    )
+                )
 
-        # 2. In-app notification + live WebSocket alert for the current user
-        my_notif = await create_user_notification(
-            session=session,
-            recipient_id=user.id,
-            sender_id=None if m_post_is_anon else partner.id,
-            category="have_need_match",
-            title=f"Swap Match: {my_have_short} ⇄ {my_need_short}",
-            content=(
-                f"Reciprocal match found with {partner_display_name}! "
-                f"They have {my_need_short} and need {my_have_short}. Contact: {m_post.contact_dm}"
-            ),
-            target_type="have_need",
-            target_id=str(m_post.id),
-            extra_data={
-                "post_id": post.id,
-                "matched_post_id": m_post.id,
-                "partner_name": partner_display_name,
-                "partner_dm": m_post.contact_dm,
-                "have_code": hc.course_code,
-                "need_code": nc.course_code,
-                "have_course_code": hc.course_code,
-                "need_course_code": nc.course_code,
-            },
-        )
-        my_unread = await get_unread_notification_count(session, user.id)
-        await broadcast_ws_event(
-            {
-                "type": "new_notification",
-                "recipient_id": user.id,
-                "notification": serialize_user_notification(my_notif),
-                "unread_count": my_unread,
-            }
-        )
-
-        # 3. Email alerts for each party that opted into "Receive an email if there is a match"
-        if getattr(m_post, "notify_email", True) and partner.email:
+        if partner_tg_id and bot:
             asyncio.create_task(
-                send_have_need_match_email(
-                    to_email=partner.email,
-                    recipient_name=partner.name,
+                _send_telegram_have_need_match_dm(
+                    bot=bot,
+                    tg_user_id=partner_tg_id,
+                    match_kind=match_kind,
+                    my_have_short=p_have_short,
+                    my_need_short=p_need_short,
                     partner_name=poster_display_name,
-                    partner_contact_dm=post.contact_dm,
+                    partner_have_short=my_have_short,
+                    partner_need_short=my_need_short,
+                    partner_contact=post.contact_dm,
                     partner_notes=post.notes,
-                    my_have_label=p_have_full,
-                    my_need_label=p_need_full,
                 )
             )
 
-        if getattr(post, "notify_email", True) and user.email:
+        # 2. Notify current poster (Web Notification + Email + Telegram DM)
+        if user:
+            my_notif = await create_user_notification(
+                session=session,
+                recipient_id=user.id,
+                sender_id=None if (m_post_is_anon or not partner) else partner.id,
+                category="have_need_match",
+                title=f"{title_prefix}: {my_have_short} ⇄ {my_need_short}",
+                content=(
+                    f"Match found with {partner_display_name}! "
+                    f"They have {p_have_short} ({p_need_short}). Contact: {m_post.contact_dm}"
+                ),
+                target_type="have_need",
+                target_id=str(m_post.id),
+                extra_data={
+                    "post_id": post.id,
+                    "matched_post_id": m_post.id,
+                    "match_kind": match_kind,
+                    "partner_name": partner_display_name,
+                    "partner_dm": m_post.contact_dm,
+                    "have_code": my_have_short,
+                    "need_code": my_need_short,
+                },
+            )
+            my_unread = await get_unread_notification_count(session, user.id)
+            await broadcast_ws_event(
+                {
+                    "type": "new_notification",
+                    "recipient_id": user.id,
+                    "notification": serialize_user_notification(my_notif),
+                    "unread_count": my_unread,
+                }
+            )
+            if getattr(post, "notify_email", True) and user.email:
+                asyncio.create_task(
+                    send_have_need_match_email(
+                        to_email=user.email,
+                        recipient_name=user.name,
+                        partner_name=partner_display_name,
+                        partner_contact_dm=m_post.contact_dm,
+                        partner_notes=m_post.notes,
+                        my_have_label=my_have_short,
+                        my_need_label=my_need_short,
+                    )
+                )
+
+        if my_tg_id and bot:
             asyncio.create_task(
-                send_have_need_match_email(
-                    to_email=user.email,
-                    recipient_name=user.name,
+                _send_telegram_have_need_match_dm(
+                    bot=bot,
+                    tg_user_id=my_tg_id,
+                    match_kind=match_kind,
+                    my_have_short=my_have_short,
+                    my_need_short=my_need_short,
                     partner_name=partner_display_name,
-                    partner_contact_dm=m_post.contact_dm,
+                    partner_have_short=p_have_short,
+                    partner_need_short=p_need_short,
+                    partner_contact=m_post.contact_dm,
                     partner_notes=m_post.notes,
-                    my_have_label=my_have_full,
-                    my_need_label=my_need_full,
                 )
             )
 
-    return len(matches)
+    return notified_count
+
+
+@routes.post("/api/have-need/parse-text")
+async def api_parse_have_need_text(request: web.Request) -> web.Response:
+    from app.services.have_need_engine import parse_have_need_free_text
+
+    user = await get_current_web_user(request)
+    client_ip = get_client_ip(request)
+    rl_key = f"user_{user.id}" if user else f"ip_{client_ip}"
+    allowed, retry = check_rate_limit("have_need_parse", rl_key, max_calls=15, window_sec=60)
+    if not allowed:
+        return web.json_response({"error": f"Too many parse requests. Please wait {retry}s."}, status=429)
+
+    try:
+        data = await request.json()
+        raw_text = str((data or {}).get("text") or "").strip()
+    except Exception:
+        return web.json_response({"error": "Invalid JSON body."}, status=400)
+
+    if len(raw_text) < 4:
+        return web.json_response({"error": "Paste your swap message first (e.g. 'Have: ... Need: ...')."}, status=400)
+
+    async with get_db_session() as session:
+        sem_label = await get_active_semester_label(session)
+        catalog = await search_courses(session=session, query="", semester_label=sem_label, limit=1500)
+
+    parsed = await parse_have_need_free_text(raw_text, catalog, format_fn=format_schedule_times)
+    return web.json_response({"ok": True, **parsed})
+
+
+async def _validate_and_normalize_have_need_body(
+    session: AsyncSession,
+    data: Dict[str, Any],
+) -> Tuple[Optional[List[Dict[str, Any]]], Optional[List[Dict[str, Any]]], Optional[Dict[str, Any]], Optional[str]]:
+    """Normalize both v2 multi-item/criteria payloads and legacy v1 have_course_id/need_course_id payloads."""
+    from app.services.have_need_engine import (
+        course_to_item_dict,
+        normalize_have_need_items,
+        normalize_need_criteria,
+    )
+
+    sem_label = await get_active_semester_label(session)
+    catalog = await search_courses(session=session, query="", semester_label=sem_label, limit=1500)
+    course_by_id: Dict[int, Course] = {c.id: c for c in catalog}
+    courses_by_code: Dict[str, List[Course]] = {}
+    for c in catalog:
+        courses_by_code.setdefault(c.course_code.upper(), []).append(c)
+
+    # Also ensure any explicitly referenced IDs outside active semester are loaded
+    for key in ("have_course_id", "need_course_id"):
+        if data.get(key):
+            try:
+                cid = int(data[key])
+                if cid not in course_by_id:
+                    row = await session.get(Course, cid)
+                    if row:
+                        course_by_id[row.id] = row
+                        courses_by_code.setdefault(row.course_code.upper(), []).append(row)
+            except (TypeError, ValueError):
+                pass
+    for arr_key in ("have_items", "need_items"):
+        if isinstance(data.get(arr_key), list):
+            for it in data[arr_key]:
+                if isinstance(it, dict) and it.get("course_id"):
+                    try:
+                        cid = int(it["course_id"])
+                        if cid not in course_by_id:
+                            row = await session.get(Course, cid)
+                            if row:
+                                course_by_id[row.id] = row
+                                courses_by_code.setdefault(row.course_code.upper(), []).append(row)
+                    except (TypeError, ValueError):
+                        pass
+
+    raw_have_items = data.get("have_items")
+    if isinstance(raw_have_items, list):
+        have_items = normalize_have_need_items(raw_have_items, course_by_id, courses_by_code, format_fn=format_schedule_times)
+    elif data.get("have_course_id"):
+        try:
+            hc = course_by_id.get(int(data["have_course_id"]))
+        except (TypeError, ValueError):
+            hc = None
+        if not hc:
+            return None, None, None, "Selected 'Have' course section was not found."
+        have_items = [course_to_item_dict(hc, format_fn=format_schedule_times)]
+    else:
+        have_items = []
+
+    if not have_items:
+        return None, None, None, "Please add at least one course you currently HAVE."
+
+    criteria = normalize_need_criteria(data.get("need_criteria") or {})
+
+    raw_need_items = data.get("need_items")
+    if criteria.get("is_giveaway"):
+        need_items = []
+    elif isinstance(raw_need_items, list):
+        need_items = normalize_have_need_items(raw_need_items, course_by_id, courses_by_code, format_fn=format_schedule_times)
+    elif data.get("need_course_id"):
+        try:
+            nc = course_by_id.get(int(data["need_course_id"]))
+        except (TypeError, ValueError):
+            nc = None
+        if not nc:
+            return None, None, None, "Selected 'Need' course section was not found."
+        need_items = [course_to_item_dict(nc, format_fn=format_schedule_times)]
+    else:
+        need_items = []
+
+    has_open_need = bool(
+        criteria.get("is_giveaway")
+        or criteria.get("open_to_suggestions")
+        or criteria.get("any_gened")
+    )
+    if not need_items and not has_open_need:
+        return (
+            None,
+            None,
+            None,
+            "Please add what you NEED (specific course/text, 'Any GenEd', 'Open to Suggestions', or 'Free Giveaway').",
+        )
+
+    # Guard identical 1-on-1 exact section swap
+    if (
+        len(have_items) == 1
+        and len(need_items) == 1
+        and not has_open_need
+        and have_items[0].get("course_id")
+        and have_items[0].get("course_id") == need_items[0].get("course_id")
+    ):
+        return None, None, None, "'Have' and 'Need' cannot be the exact same course section."
+
+    return have_items, need_items, criteria, None
 
 
 @routes.post("/api/have-need")
 async def api_create_have_need(request: web.Request) -> web.Response:
-    user = await get_current_web_user(request)
-    if not user:
-        return web.json_response({"error": "Please sign in to post a Have-Need exchange."}, status=401)
+    from app.services.have_need_engine import hash_guest_manage_token
 
-    allowed, retry = check_rate_limit("have_need_write", str(user.id), max_calls=10, window_sec=60)
-    if not allowed:
-        return web.json_response({"error": f"Rate limit reached. Please wait {retry}s."}, status=429)
+    user = await get_current_web_user(request)
+    client_ip = get_client_ip(request)
 
     try:
         data = await request.json()
+        if not isinstance(data, dict):
+            return web.json_response({"error": "Invalid JSON body."}, status=400)
     except Exception:
         return web.json_response({"error": "Invalid JSON body."}, status=400)
 
-    try:
-        have_course_id = int(data.get("have_course_id"))
-        need_course_id = int(data.get("need_course_id"))
-    except (TypeError, ValueError):
-        return web.json_response({"error": "Please select both the course you Have and the course you Need."}, status=400)
+    if user:
+        allowed, retry = check_rate_limit("have_need_write", f"user_{user.id}", max_calls=12, window_sec=60)
+        if not allowed:
+            return web.json_response({"error": f"Rate limit reached. Please wait {retry}s."}, status=429)
+    else:
+        allowed, retry = check_rate_limit("have_need_guest_write", f"ip_{client_ip}", max_calls=6, window_sec=3600)
+        if not allowed:
+            return web.json_response(
+                {"error": "Guest post limit reached for this network. Sign in or try again later."},
+                status=429,
+            )
+        turnstile_err = await _require_turnstile_if_enabled(data, client_ip, endpoint="have_need_guest")
+        if turnstile_err is not None:
+            return turnstile_err
 
-    if have_course_id == need_course_id:
-        return web.json_response({"error": "'Have' and 'Need' cannot be the exact same course section."}, status=400)
-
-    contact_dm = (data.get("contact_dm") or "").strip()
-    notes = (data.get("notes") or "").strip()
-    notify_email = bool(data.get("notify_email", True))
+    contact_dm = str(data.get("contact_dm") or "").strip()
+    notes = str(data.get("notes") or "").strip()
+    guest_name = str(data.get("guest_name") or "").strip()[:64]
+    notify_email = bool(data.get("notify_email", True)) if user else False
     is_anonymous = bool(data.get("is_anonymous", False))
 
     if not contact_dm:
         return web.json_response(
-            {"error": "Please provide an /invite link, Telegram DM (@username), or contact info so students can reach you."},
+            {"error": "Please provide a Telegram @username, /invite link, or contact method so students can reach you."},
             status=400,
         )
 
-    link_err = scan_web_text_for_malicious_links(f"{contact_dm} {notes}")
+    link_err = scan_web_text_for_malicious_links(f"{contact_dm} {notes} {guest_name}")
     if link_err:
         return web.json_response({"error": link_err}, status=400)
 
+    raw_manage_token: Optional[str] = None
+    token_hash: Optional[str] = None
+    expires_at: Optional[datetime] = None
+    if not user:
+        raw_manage_token = secrets.token_urlsafe(24)
+        token_hash = hash_guest_manage_token(raw_manage_token)
+        expires_at = datetime.now(timezone.utc) + timedelta(days=14)
+
     async with get_db_session() as session:
-        hc = await session.get(Course, have_course_id)
-        nc = await session.get(Course, need_course_id)
-        if not hc or not nc:
-            return web.json_response({"error": "Selected course section was not found."}, status=404)
+        have_items, need_items, criteria, val_err = await _validate_and_normalize_have_need_body(session, data)
+        if val_err:
+            return web.json_response({"error": val_err}, status=400)
 
         post = await create_have_need_post(
             session=session,
-            web_user_id=user.id,
-            have_course_id=have_course_id,
-            need_course_id=need_course_id,
+            web_user_id=user.id if user else None,
+            telegram_user_id=user.telegram_user_id if user else None,
+            source="web" if user else "web_guest",
+            guest_name=None if user else (guest_name or None),
+            guest_token_hash=token_hash,
+            have_items=have_items,
+            need_items=need_items,
+            need_criteria=criteria,
             contact_dm=contact_dm,
             notes=notes,
             notify_email=notify_email,
             is_anonymous=is_anonymous,
+            expires_at=expires_at,
         )
 
-        matches_count = await _process_have_need_matches(session=session, post=post, user=user)
+        bot = request.app.get("bot")
+        matches_count = await process_have_need_matches(session=session, post=post, user=user, bot=bot)
+        guest_hashes = {token_hash} if token_hash else set()
 
-        return web.json_response({
+        resp_payload: Dict[str, Any] = {
             "ok": True,
-            "post": serialize_have_need(post, current_user_id=user.id),
+            "post": serialize_have_need(
+                post,
+                current_user_id=user.id if user else None,
+                guest_token_hashes=guest_hashes,
+            ),
             "matches_count": matches_count,
-        })
+        }
+        if raw_manage_token:
+            resp_payload["manage_token"] = raw_manage_token
+        return web.json_response(resp_payload)
 
 
 @routes.put("/api/have-need/{post_id}")
 async def api_update_have_need(request: web.Request) -> web.Response:
+    from app.services.have_need_engine import hash_guest_manage_token
+
     user = await get_current_web_user(request)
-    if not user:
-        return web.json_response({"error": "Authentication required."}, status=401)
-
-    allowed, retry = check_rate_limit("have_need_write", str(user.id), max_calls=10, window_sec=60)
-    if not allowed:
-        return web.json_response({"error": f"Rate limit reached. Please wait {retry}s."}, status=429)
-
+    client_ip = get_client_ip(request)
     try:
         post_id = int(request.match_info["post_id"])
         data = await request.json()
+        if not isinstance(data, dict):
+            return web.json_response({"error": "Invalid request."}, status=400)
     except Exception:
         return web.json_response({"error": "Invalid request."}, status=400)
 
-    have_cid = int(data["have_course_id"]) if data.get("have_course_id") else None
-    need_cid = int(data["need_course_id"]) if data.get("need_course_id") else None
-    if have_cid and need_cid and have_cid == need_cid:
-        return web.json_response({"error": "'Have' and 'Need' cannot be the exact same course section."}, status=400)
+    manage_token = (
+        str(data.get("manage_token") or request.headers.get("X-Manage-Token") or "").strip() or None
+    )
+    if not user and not manage_token:
+        return web.json_response({"error": "Authentication or guest manage token required."}, status=401)
+
+    rl_key = f"user_{user.id}" if user else f"ip_{client_ip}"
+    allowed, retry = check_rate_limit("have_need_write", rl_key, max_calls=15, window_sec=60)
+    if not allowed:
+        return web.json_response({"error": f"Rate limit reached. Please wait {retry}s."}, status=429)
 
     contact_dm = data.get("contact_dm")
     notes = data.get("notes")
-    notify_email = bool(data["notify_email"]) if "notify_email" in data else None
+    guest_name = data.get("guest_name")
+    notify_email = bool(data["notify_email"]) if ("notify_email" in data and user) else None
     is_anonymous = bool(data["is_anonymous"]) if "is_anonymous" in data else None
 
-    link_err = scan_web_text_for_malicious_links(f"{contact_dm or ''} {notes or ''}")
+    link_err = scan_web_text_for_malicious_links(f"{contact_dm or ''} {notes or ''} {guest_name or ''}")
     if link_err:
         return web.json_response({"error": link_err}, status=400)
 
+    has_item_changes = any(
+        k in data for k in ("have_items", "need_items", "need_criteria", "have_course_id", "need_course_id")
+    )
+
     async with get_db_session() as session:
-        existing = await session.get(HaveNeedPost, post_id)
-        old_pair = (existing.have_course_id, existing.need_course_id) if existing else (None, None)
+        have_items = None
+        need_items = None
+        criteria = None
+        if has_item_changes:
+            have_items, need_items, criteria, val_err = await _validate_and_normalize_have_need_body(session, data)
+            if val_err:
+                return web.json_response({"error": val_err}, status=400)
 
         updated = await update_have_need_post(
             session=session,
             post_id=post_id,
-            web_user_id=user.id,
-            have_course_id=have_cid,
-            need_course_id=need_cid,
+            web_user_id=user.id if user else None,
+            manage_token=manage_token,
+            guest_name=str(guest_name)[:64] if guest_name is not None and not user else None,
+            have_items=have_items,
+            need_items=need_items,
+            need_criteria=criteria,
             contact_dm=contact_dm,
             notes=notes,
             notify_email=notify_email,
@@ -2665,21 +3012,32 @@ async def api_update_have_need(request: web.Request) -> web.Response:
             return web.json_response({"error": "Post not found or not owned by you."}, status=404)
 
         matches_count = 0
-        if (updated.have_course_id, updated.need_course_id) != old_pair:
-            matches_count = await _process_have_need_matches(session=session, post=updated, user=user)
+        if has_item_changes:
+            bot = request.app.get("bot")
+            matches_count = await process_have_need_matches(session=session, post=updated, user=user, bot=bot)
 
-        return web.json_response({
-            "ok": True,
-            "post": serialize_have_need(updated, current_user_id=user.id),
-            "matches_count": matches_count,
-        })
+        guest_hashes = {hash_guest_manage_token(manage_token)} if manage_token else set()
+        return web.json_response(
+            {
+                "ok": True,
+                "post": serialize_have_need(
+                    updated,
+                    current_user_id=user.id if user else None,
+                    guest_token_hashes=guest_hashes,
+                ),
+                "matches_count": matches_count,
+            }
+        )
 
 
 @routes.delete("/api/have-need/{post_id}")
 async def api_delete_have_need(request: web.Request) -> web.Response:
     user = await get_current_web_user(request)
-    if not user:
-        return web.json_response({"error": "Authentication required."}, status=401)
+    manage_token = (
+        request.headers.get("X-Manage-Token") or request.query.get("manage_token") or ""
+    ).strip() or None
+    if not user and not manage_token:
+        return web.json_response({"error": "Authentication or guest manage token required."}, status=401)
 
     try:
         post_id = int(request.match_info["post_id"])
@@ -2687,7 +3045,12 @@ async def api_delete_have_need(request: web.Request) -> web.Response:
         return web.json_response({"error": "Invalid post ID."}, status=400)
 
     async with get_db_session() as session:
-        deleted = await delete_have_need_post(session, post_id=post_id, web_user_id=user.id)
+        deleted = await delete_have_need_post(
+            session,
+            post_id=post_id,
+            web_user_id=user.id if user else None,
+            manage_token=manage_token,
+        )
         if not deleted:
             return web.json_response({"error": "Post not found or not owned by you."}, status=404)
 

@@ -590,6 +590,66 @@ async def init_db() -> None:
                 "ALTER TABLE users ADD COLUMN IF NOT EXISTS vibe_romance_prompted BOOLEAN NOT NULL DEFAULT false;"
             )
         )
+        # Have-Need v2 flexible multi-item, giveaway, guest & Telegram bot columns
+        await conn.execute(
+            text("ALTER TABLE have_need_posts ALTER COLUMN web_user_id DROP NOT NULL;")
+        )
+        await conn.execute(
+            text("ALTER TABLE have_need_posts ALTER COLUMN have_course_id DROP NOT NULL;")
+        )
+        await conn.execute(
+            text("ALTER TABLE have_need_posts ALTER COLUMN need_course_id DROP NOT NULL;")
+        )
+        await conn.execute(
+            text(
+                "ALTER TABLE have_need_posts ADD COLUMN IF NOT EXISTS telegram_user_id BIGINT REFERENCES users(id) ON DELETE SET NULL;"
+            )
+        )
+        await conn.execute(
+            text(
+                "CREATE INDEX IF NOT EXISTS ix_have_need_posts_telegram_user_id ON have_need_posts (telegram_user_id);"
+            )
+        )
+        await conn.execute(
+            text(
+                "ALTER TABLE have_need_posts ADD COLUMN IF NOT EXISTS source VARCHAR(24) NOT NULL DEFAULT 'web';"
+            )
+        )
+        await conn.execute(
+            text(
+                "ALTER TABLE have_need_posts ADD COLUMN IF NOT EXISTS guest_name VARCHAR(64);"
+            )
+        )
+        await conn.execute(
+            text(
+                "ALTER TABLE have_need_posts ADD COLUMN IF NOT EXISTS guest_token_hash VARCHAR(64);"
+            )
+        )
+        await conn.execute(
+            text(
+                "CREATE INDEX IF NOT EXISTS ix_have_need_posts_guest_token_hash ON have_need_posts (guest_token_hash);"
+            )
+        )
+        await conn.execute(
+            text(
+                "ALTER TABLE have_need_posts ADD COLUMN IF NOT EXISTS have_items_json TEXT NOT NULL DEFAULT '[]';"
+            )
+        )
+        await conn.execute(
+            text(
+                "ALTER TABLE have_need_posts ADD COLUMN IF NOT EXISTS need_items_json TEXT NOT NULL DEFAULT '[]';"
+            )
+        )
+        await conn.execute(
+            text(
+                "ALTER TABLE have_need_posts ADD COLUMN IF NOT EXISTS need_criteria_json TEXT NOT NULL DEFAULT '{}';"
+            )
+        )
+        await conn.execute(
+            text(
+                "ALTER TABLE have_need_posts ADD COLUMN IF NOT EXISTS expires_at TIMESTAMP WITH TIME ZONE;"
+            )
+        )
 
 
 

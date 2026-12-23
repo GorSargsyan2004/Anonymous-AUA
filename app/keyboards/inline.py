@@ -1178,12 +1178,13 @@ def get_menu_links_keyboard(
 def get_menu_web_keyboard() -> InlineKeyboardMarkup:
     """Return the AUA Hub Web integration sub-menu keyboard."""
     builder = InlineKeyboardBuilder()
+    builder.button(text="🔄 Course Swap / Have-Need (/swap)", callback_data="swap:hub")
     builder.button(text="📝 Publish Anonymous Post (/post)", callback_data="menu:act:post")
     builder.button(text="🔄 Sync Account & Inbox (/sync)", callback_data="menu:act:sync")
     builder.button(text="🌐 Open auahub.am ↗", url="https://auahub.am")
     builder.button(text="🧅 Web / Tor Drop ↗", url="https://drop.auahub.am")
     builder.button(text="« Main Menu", callback_data="menu:root")
-    builder.adjust(1, 1, 2, 1)
+    builder.adjust(1, 1, 1, 2, 1)
     return builder.as_markup()
 
 

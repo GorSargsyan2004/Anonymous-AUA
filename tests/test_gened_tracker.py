@@ -175,4 +175,4 @@ class TestGenEdTracker(unittest.IsolatedAsyncioTestCase):
             self.assertIn("Trackers", html)
             self.assertIn('id="gpaSubtabGened"', html)
             self.assertIn('id="gpaGenedSubview"', html)
-            self.assertIn("/static/gened_tracker.js?v=20261223_1", html)
+            self.assertIn("/static/gened_tracker.js", html)

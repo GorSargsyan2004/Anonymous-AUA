@@ -665,24 +665,42 @@ class Course(Base):
 
 
 class HaveNeedPost(Base):
-    """Stores student course section swap listings on AUA Hub."""
+    """Stores student course section swap & giveaway listings on AUA Hub (web, guest, or Telegram bot)."""
     __tablename__ = "have_need_posts"
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
-    web_user_id: Mapped[int] = mapped_column(
-        Integer, ForeignKey("web_users.id", ondelete="CASCADE"), nullable=False, index=True
+    web_user_id: Mapped[Optional[int]] = mapped_column(
+        Integer, ForeignKey("web_users.id", ondelete="CASCADE"), nullable=True, index=True
     )
-    have_course_id: Mapped[int] = mapped_column(
-        Integer, ForeignKey("courses.id", ondelete="CASCADE"), nullable=False, index=True
+    telegram_user_id: Mapped[Optional[int]] = mapped_column(
+        BigInteger, ForeignKey("users.id", ondelete="SET NULL"), nullable=True, index=True
     )
-    need_course_id: Mapped[int] = mapped_column(
-        Integer, ForeignKey("courses.id", ondelete="CASCADE"), nullable=False, index=True
+    source: Mapped[str] = mapped_column(
+        String(24), default="web", nullable=False, server_default=text("'web'")
+    )
+    guest_name: Mapped[Optional[str]] = mapped_column(String(64), nullable=True)
+    guest_token_hash: Mapped[Optional[str]] = mapped_column(String(64), nullable=True, index=True)
+    have_course_id: Mapped[Optional[int]] = mapped_column(
+        Integer, ForeignKey("courses.id", ondelete="SET NULL"), nullable=True, index=True
+    )
+    need_course_id: Mapped[Optional[int]] = mapped_column(
+        Integer, ForeignKey("courses.id", ondelete="SET NULL"), nullable=True, index=True
+    )
+    have_items_json: Mapped[str] = mapped_column(
+        Text, default="[]", nullable=False, server_default=text("'[]'")
+    )
+    need_items_json: Mapped[str] = mapped_column(
+        Text, default="[]", nullable=False, server_default=text("'[]'")
+    )
+    need_criteria_json: Mapped[str] = mapped_column(
+        Text, default="{}", nullable=False, server_default=text("'{}'")
     )
     contact_dm: Mapped[str] = mapped_column(String(128), nullable=False)
     notes: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
     is_anonymous: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False, server_default=text("false"))
     notify_email: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False, server_default=text("true"))
     is_active: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False, server_default=text("true"))
+    expires_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), nullable=False
     )

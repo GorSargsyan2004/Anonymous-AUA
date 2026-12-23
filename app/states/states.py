@@ -47,9 +47,11 @@ class InboxState(StatesGroup):
 
 
 class WebBridgeState(StatesGroup):
-    """FSM states for AUA Hub website integration (/post and /sync)."""
+    """FSM states for AUA Hub website integration (/post, /sync, and /swap)."""
     waiting_for_post_text = State()
     waiting_for_sync_code = State()
+    waiting_for_swap_text = State()
+    confirming_swap_contact = State()
 
 
 class GroupChatCreateState(StatesGroup):

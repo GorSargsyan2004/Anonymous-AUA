@@ -38,7 +38,7 @@
   <link rel="icon" type="image/png" sizes="32x32" href="/static/favicon-32x32.png?v=20261113_1" />
   <link rel="icon" type="image/png" sizes="192x192" href="/static/favicon-192x192.png?v=20261113_1" />
   <link rel="shortcut icon" href="/favicon.ico?v=20261113_1" />
-  <link rel="stylesheet" href="/static/styles.css?v=20261223_4" />
+  <link rel="stylesheet" href="/static/styles.css?v=20261223_6" />
 </head>
 
 <body>
@@ -1256,15 +1256,19 @@
     <section id="view-have-need" class="view-section">
       <div class="section-header">
         <div>
-          <h1 class="section-title">Course Have-Need Exchange</h1>
+          <h1 class="section-title">Course Have-Need &amp; Giveaways</h1>
           <p class="section-subtitle">
-            Search official Jenzabar Sonis courses, select the section you have and the section you want, and connect
-            with AUA students to swap.
+            Swap multiple courses, ask for GenEd or time-window suggestions, or post free drops — with or without an AUA
+            Hub account.
           </p>
         </div>
-        <div style="display:flex; align-items:center; gap:10px; flex-wrap:wrap;">
+        <div class="hn-header-actions">
+          <a href="https://t.me/aua_anonymous_bot?start=swap" target="_blank" rel="noopener noreferrer"
+            class="btn-glass btn-sm hn-tg-post-cta" title="Post &amp; get DM match alerts via @aua_anonymous_bot without registering on the website">
+            Post via Telegram Bot &nearr;
+          </a>
           <span id="activeSemesterPill" class="semester-pill">Loading Semester...</span>
-          <button class="btn-glass" onclick="refreshCoursesFromSonis()" title="Re-sync course list from Sonis">
+          <button class="btn-glass btn-sm" onclick="refreshCoursesFromSonis()" title="Re-sync course list from Sonis">
             Sync Courses
           </button>
         </div>
@@ -1272,42 +1276,150 @@
 
       <div class="mobile-form-toggle-bar">
         <button type="button" id="hnMobileFormToggleBtn" class="btn-illuminated mobile-form-toggle-btn"
-          onclick="toggleMobileFormPanel('hnFormPanel', 'hnMobileFormToggleBtn', '+ Post a Course Swap', 'Hide Course Swap Form')">
-          + Post a Course Swap
+          onclick="toggleMobileFormPanel('hnFormPanel', 'hnMobileFormToggleBtn', '+ Post a Swap or Giveaway', 'Hide Swap Form')">
+          + Post a Swap or Giveaway
         </button>
       </div>
 
       <div class="hn-layout">
-        <!-- Left Panel: Post or Edit a Have-Need -->
-        <div id="hnFormPanel" class="glass-panel mobile-collapsible-form" style="padding: 22px;">
-          <h2 id="hnFormTitle" style="font-size: 18px; font-weight: 800; margin-bottom: 6px;">
-            Post a Course Swap
-          </h2>
-          <p style="font-size: 13px; color: var(--text-secondary); margin-bottom: 18px;">
-            Select what course &amp; section you currently hold and what you are looking for.
-          </p>
+        <!-- Left Panel: Flexible Multi-Have / Multi-Need / Criteria / Guest-Ready Form -->
+        <div id="hnFormPanel" class="glass-panel mobile-collapsible-form hn-v2-form-panel">
+          <div class="hn-v2-form-head">
+            <div>
+              <h2 id="hnFormTitle" class="hn-v2-form-title">Post a Course Swap</h2>
+              <p class="hn-v2-form-sub">
+                Add 1 or more courses, open criteria (GenEd / Suggestions / Time), or a free drop.
+              </p>
+            </div>
+            <button type="button" id="hnQuickFillToggleBtn" class="btn-glass btn-sm hn-quickfill-toggle"
+              onclick="toggleHaveNeedQuickFill()">
+              ✨ Paste TG Text
+            </button>
+          </div>
+
+          <!-- No-Account Reassurance Banner for Signed-Out Visitors -->
+          <div id="hnGuestReassuranceBar" class="hn-guest-reassurance hidden">
+            <div class="hn-guest-reassurance-text">
+              <strong>No account required:</strong> Post directly as a guest below (editable on this device), use
+              <a href="https://t.me/aua_anonymous_bot?start=swap" target="_blank" rel="noopener noreferrer">@aua_anonymous_bot</a>,
+              or <button type="button" class="hn-inline-link-btn" onclick="openAuthModal('login')">Sign In</button> for
+              email &amp; live match alerts.
+            </div>
+          </div>
+
+          <!-- AI / Smart Quick-Fill from Raw Telegram Message -->
+          <div id="hnQuickFillDrawer" class="hn-quickfill-drawer hidden">
+            <label class="field-label" for="hnQuickFillTextarea">Paste your Telegram message (English or Armlish)</label>
+            <textarea id="hnQuickFillTextarea" class="textarea-glass" rows="3" maxlength="800"
+              placeholder="e.g. Have: Armenian Music CHSS241 | Need: Any GenEd 12:00pm-3:30pm (or 'kam osipyani creativityn')"></textarea>
+            <div class="hn-quickfill-actions">
+              <button type="button" id="hnQuickFillRunBtn" class="btn-illuminated btn-sm" onclick="runHaveNeedQuickFill()">
+                ✨ Auto-Fill Form
+              </button>
+              <button type="button" class="btn-glass btn-sm" onclick="toggleHaveNeedQuickFill(false)">Close</button>
+            </div>
+          </div>
 
           <form id="haveNeedForm" onsubmit="submitHaveNeedForm(event)">
             <input type="hidden" id="hnEditingPostId" value="" />
 
-            <!-- Course I HAVE -->
-            <div style="margin-bottom: 16px;" class="course-picker-wrapper">
-              <label class="field-label" for="haveCourseSearch">Course I Have (Search by name, code, instructor)</label>
+            <!-- 1. Courses I HAVE (1–6 sections, any-section, or free text) -->
+            <div class="course-picker-wrapper hn-field-block">
+              <div class="hn-label-row">
+                <label class="field-label" for="haveCourseSearch" style="margin-bottom:0;">Courses I HAVE</label>
+                <span class="hn-label-hint">Pick 1+ sections or press Enter for custom text</span>
+              </div>
+              <div id="haveSelectedContainer" class="hn-chips-list"></div>
               <input type="text" id="haveCourseSearch" class="input-glass"
-                placeholder="e.g. CS 120, Calculus, Sargsyan..." autocomplete="off" onfocus="openCourseDropdown('have')"
-                oninput="filterCourseDropdown('have', this.value)" />
+                placeholder="Search code, title, prof (or type custom &amp; press Enter)..." autocomplete="off"
+                onfocus="openCourseDropdown('have')" oninput="filterCourseDropdown('have', this.value)"
+                onkeydown="handleHaveNeedInputKeydown(event, 'have')" />
               <div id="haveCourseDropdown" class="course-dropdown"></div>
-              <div id="haveSelectedContainer"></div>
             </div>
 
-            <!-- Course I NEED -->
-            <div style="margin-bottom: 16px;" class="course-picker-wrapper">
-              <label class="field-label" for="needCourseSearch">Course I Need / Want</label>
-              <input type="text" id="needCourseSearch" class="input-glass"
-                placeholder="e.g. CS 120 Section B, Ethics..." autocomplete="off" onfocus="openCourseDropdown('need')"
-                oninput="filterCourseDropdown('need', this.value)" />
-              <div id="needCourseDropdown" class="course-dropdown"></div>
-              <div id="needSelectedContainer"></div>
+            <!-- 2. What I NEED (Quick Open-Need Chips + Specific/Custom Chips) -->
+            <div class="hn-field-block">
+              <div class="hn-label-row">
+                <label class="field-label" style="margin-bottom:0;">What I NEED / Want</label>
+                <span class="hn-label-hint">Combine quick options &amp; specific courses</span>
+              </div>
+
+              <!-- 1-Tap Open-Need & Giveaway Mode Pills -->
+              <div class="hn-quick-modes-row" role="group" aria-label="Quick need modes">
+                <button type="button" id="hnModeSuggestionsBtn" class="hn-mode-chip"
+                  onclick="toggleHaveNeedCriteriaFlag('open_to_suggestions')">
+                  💡 Open to Suggestions
+                </button>
+                <button type="button" id="hnModeGenedBtn" class="hn-mode-chip"
+                  onclick="toggleHaveNeedCriteriaFlag('any_gened')">
+                  🎓 Any GenEd
+                </button>
+                <button type="button" id="hnModeScheduleBtn" class="hn-mode-chip"
+                  onclick="toggleHaveNeedScheduleFilterDrawer()">
+                  🕒 Day / Time Window
+                </button>
+                <button type="button" id="hnModeGiveawayBtn" class="hn-mode-chip hn-mode-giveaway"
+                  onclick="toggleHaveNeedCriteriaFlag('is_giveaway')">
+                  🎁 Free Giveaway / Dropping
+                </button>
+              </div>
+
+              <!-- Optional GenEd Area & Level Refinement (Visible when Any GenEd is active) -->
+              <div id="hnGenedCriteriaBox" class="hn-criteria-subbox hidden">
+                <div class="hn-criteria-row">
+                  <span class="hn-criteria-lbl">GenEd Area:</span>
+                  <div class="hn-mini-pills">
+                    <button type="button" class="hn-mini-pill" data-ge-area="AH" onclick="toggleHaveNeedGenedArea('AH')">AH</button>
+                    <button type="button" class="hn-mini-pill" data-ge-area="SS" onclick="toggleHaveNeedGenedArea('SS')">SS</button>
+                    <button type="button" class="hn-mini-pill" data-ge-area="QS" onclick="toggleHaveNeedGenedArea('QS')">QS</button>
+                  </div>
+                  <span class="hn-criteria-subhint">(leave unselected for any area)</span>
+                </div>
+                <div class="hn-criteria-row">
+                  <span class="hn-criteria-lbl">Level:</span>
+                  <div class="hn-mini-pills">
+                    <button type="button" class="hn-mini-pill active" data-ge-lvl="any" onclick="setHaveNeedGenedLevel('any')">Any</button>
+                    <button type="button" class="hn-mini-pill" data-ge-lvl="lower" onclick="setHaveNeedGenedLevel('lower')">100-Lvl</button>
+                    <button type="button" class="hn-mini-pill" data-ge-lvl="upper" onclick="setHaveNeedGenedLevel('upper')">200-Lvl</button>
+                  </div>
+                </div>
+              </div>
+
+              <!-- Optional Day & Time Window Refinement -->
+              <div id="hnScheduleCriteriaBox" class="hn-criteria-subbox hidden">
+                <div class="hn-criteria-row">
+                  <span class="hn-criteria-lbl">Days:</span>
+                  <div class="hn-mini-pills">
+                    <button type="button" class="hn-mini-pill active" data-hn-days="any" onclick="setHaveNeedDaysPattern('any')">Any Days</button>
+                    <button type="button" class="hn-mini-pill" data-hn-days="mwf" onclick="setHaveNeedDaysPattern('mwf')">MWF</button>
+                    <button type="button" class="hn-mini-pill" data-hn-days="tth" onclick="setHaveNeedDaysPattern('tth')">TTH</button>
+                  </div>
+                </div>
+                <div class="hn-criteria-time-grid">
+                  <div>
+                    <label class="hn-criteria-lbl" for="hnTimeFromInput">Starts at / after</label>
+                    <input type="time" id="hnTimeFromInput" class="input-glass hn-time-input"
+                      onchange="syncHaveNeedTimeInputs()" />
+                  </div>
+                  <div>
+                    <label class="hn-criteria-lbl" for="hnTimeToInput">Ends by</label>
+                    <input type="time" id="hnTimeToInput" class="input-glass hn-time-input"
+                      onchange="syncHaveNeedTimeInputs()" />
+                  </div>
+                  <button type="button" class="btn-glass btn-sm" onclick="clearHaveNeedTimeWindow()">Clear</button>
+                </div>
+              </div>
+
+              <!-- Specific / Custom Need Course Picker (Hidden when Free Giveaway is active) -->
+              <div id="hnNeedCoursesPickerWrap" class="course-picker-wrapper" style="margin-top:8px;">
+                <div id="needSelectedContainer" class="hn-chips-list"></div>
+                <input type="text" id="needCourseSearch" class="input-glass"
+                  placeholder="Add specific course(s), prof, or custom text (optional if criteria selected)..."
+                  autocomplete="off" onfocus="openCourseDropdown('need')"
+                  oninput="filterCourseDropdown('need', this.value)"
+                  onkeydown="handleHaveNeedInputKeydown(event, 'need')" />
+                <div id="needCourseDropdown" class="course-dropdown"></div>
+              </div>
             </div>
 
             <!-- Stay Anonymous Toggle -->
@@ -1316,20 +1428,27 @@
                 onchange="handleHaveNeedAnonymousToggle(this.checked)" />
               <div class="hn-match-toggle-text">
                 <div class="hn-match-toggle-title">
-                  <span>🎭</span> Stay Anonymous (Hide my name &amp; profile)
+                  Stay Anonymous (Hide my name &amp; profile)
                 </div>
                 <div class="hn-match-toggle-sub">
-                  Post without showing your name or profile. Uses an unexpirable <code>/invite</code> link from
-                  <b>@aua_anonymous_bot</b> so students can reach you in an anonymous 1-on-1 Telegram chat.
+                  Post without showing your name. Use an <code>/invite</code> link from <b>@aua_anonymous_bot</b> so
+                  students message you in an anonymous 1-on-1 chat.
                 </div>
               </div>
             </label>
 
-            <!-- Contact Info (Telegram DM or other) -->
-            <div style="margin-bottom: 14px;">
+            <!-- Guest Display Name (Shown only when signed out & not anonymous) -->
+            <div id="hnGuestNameWrap" class="hn-field-block hidden">
+              <label class="field-label" for="hnGuestNameInput">Display Name (Optional)</label>
+              <input type="text" id="hnGuestNameInput" class="input-glass" maxlength="48"
+                placeholder="e.g. Alex (defaults to AUA Student)" />
+            </div>
+
+            <!-- Contact Info (Telegram DM or /invite) -->
+            <div class="hn-field-block">
               <label class="field-label" id="hnContactDmLabel" for="hnContactDm">Telegram DM / Contact Method</label>
               <input type="text" id="hnContactDm" class="input-glass"
-                placeholder="e.g. @your_username or t.me/your_username"
+                placeholder="e.g. @your_username or t.me/aua_anonymous_bot?start=chat_..."
                 oninput="if(document.getElementById('hnAnonymousCheckbox')?.checked) renderHaveNeedAnonInviteHelper(true)"
                 required />
               <div id="hnContactDmHint" class="field-hint">Students who match your swap will contact you here.</div>
@@ -1337,29 +1456,34 @@
             </div>
 
             <!-- Optional Note -->
-            <div style="margin-bottom: 14px;">
+            <div class="hn-field-block">
               <label class="field-label" for="hnNotes">Optional Note</label>
-              <input type="text" id="hnNotes" class="input-glass"
-                placeholder="e.g. Also open to Section C if morning slot" />
+              <input type="text" id="hnNotes" class="input-glass" maxlength="350"
+                placeholder="e.g. Dropping at 9pm tonight if nobody swaps / prefer morning" />
             </div>
 
-            <!-- Email & In-App Match Notification Checkbox -->
-            <label class="hn-match-alert-toggle" for="hnNotifyEmailCheckbox">
+            <!-- Signed-In Email Match Alert Toggle -->
+            <label id="hnEmailAlertToggleWrap" class="hn-match-alert-toggle" for="hnNotifyEmailCheckbox">
               <input type="checkbox" id="hnNotifyEmailCheckbox" class="hn-match-checkbox" checked />
               <div class="hn-match-toggle-text">
                 <div class="hn-match-toggle-title">
-                  <span>📧</span> Receive an email if there is a match
+                  Receive an email if there is a match
                 </div>
                 <div class="hn-match-toggle-sub">
-                  Get an instant email to your AUA address + a 🔔 notification when another student has the section you
-                  need and needs the section you have.
+                  Get an instant AUA email + 🔔 notification (&amp; Telegram DM if synced) when a student matches any of
+                  your courses or criteria.
                 </div>
               </div>
             </label>
 
-            <div style="display:flex; gap:10px;">
+            <!-- Signed-Out Cloudflare Turnstile Slot (Only rendered when guest & Turnstile configured) -->
+            <div id="hnGuestTurnstileWrap" class="hn-turnstile-wrap hidden">
+              <div id="turnstileSlot_haveneed" class="turnstile-slot"></div>
+            </div>
+
+            <div style="display:flex; gap:10px; margin-top:4px;">
               <button type="submit" id="hnSubmitBtn" class="btn-illuminated" style="flex:1;">
-                Publish Have-Need
+                Publish Listing
               </button>
               <button type="button" id="hnCancelEditBtn" class="btn-glass" style="display:none;"
                 onclick="resetHaveNeedForm()">
@@ -1369,21 +1493,44 @@
           </form>
         </div>
 
-        <!-- Right Panel: Live Feed & Filter (All vs My Posts) -->
+        <!-- Right Panel: Live Feed, Smart Search & Category Filter Chips -->
         <div>
-          <div class="glass-panel hn-filter-bar"
-            style="padding: 16px 20px; margin-bottom: 16px; display:flex; align-items:center; justify-content:space-between; gap:14px; flex-wrap:wrap;">
-            <div class="subtabs-bar" style="margin-bottom:0;">
-              <button id="hnTabAll" class="subtab-btn active" onclick="setHaveNeedFilter(false)">
-                All Posts
-              </button>
-              <button id="hnTabMine" class="subtab-btn" onclick="setHaveNeedFilter(true)">
-                My Posts
-              </button>
+          <div class="glass-panel hn-filter-bar hn-v2-filter-bar">
+            <div class="hn-filter-top-row">
+              <div class="subtabs-bar" style="margin-bottom:0;">
+                <button id="hnTabAll" class="subtab-btn active" onclick="setHaveNeedFilter(false)">
+                  All Posts
+                </button>
+                <button id="hnTabMine" class="subtab-btn" onclick="setHaveNeedFilter(true)">
+                  My Posts
+                </button>
+              </div>
+
+              <div class="hn-search-cluster">
+                <select id="hnSearchScopeSelect" class="select-glass hn-scope-select"
+                  aria-label="Search scope" onchange="loadHaveNeedPosts()">
+                  <option value="all">In Have &amp; Need</option>
+                  <option value="have">In HAVE (Available)</option>
+                  <option value="need">In NEED (Wanted)</option>
+                </select>
+                <input type="text" id="hnFeedSearch" class="input-glass hn-feed-search-input"
+                  placeholder="Search course, prof, GenEd, time..." oninput="debouncedLoadHaveNeedPosts()" />
+              </div>
             </div>
-            <div class="hn-search-box" style="flex:1; min-width: 220px; max-width: 360px;">
-              <input type="text" id="hnFeedSearch" class="input-glass"
-                placeholder="Filter swaps by course, section, or instructor..." oninput="loadHaveNeedPosts()" />
+
+            <div class="hn-category-chips-row" role="group" aria-label="Quick swap filters">
+              <button type="button" class="sched-filter-chip active" data-hn-cat="all"
+                onclick="setHaveNeedCategoryFilter('all')">All</button>
+              <button type="button" class="sched-filter-chip" data-hn-cat="gened"
+                onclick="setHaveNeedCategoryFilter('gened')">🎓 GenEd Swaps</button>
+              <button type="button" class="sched-filter-chip" data-hn-cat="suggestions"
+                onclick="setHaveNeedCategoryFilter('suggestions')">💡 Open to Suggestions</button>
+              <button type="button" class="sched-filter-chip" data-hn-cat="giveaway"
+                onclick="setHaveNeedCategoryFilter('giveaway')">🎁 Free Giveaways</button>
+              <button type="button" class="sched-filter-chip" data-hn-cat="mwf"
+                onclick="setHaveNeedCategoryFilter('mwf')">MWF</button>
+              <button type="button" class="sched-filter-chip" data-hn-cat="tth"
+                onclick="setHaveNeedCategoryFilter('tth')">TTH</button>
             </div>
           </div>
 
@@ -2606,6 +2753,7 @@
   <script src="/static/app.js?v=20261223_5"></script>
   <script src="/static/scheduler_themes.js?v=20261223_1"></script>
   <script src="/static/gened_tracker.js?v=20261223_2"></script>
+  <script src="/static/have_need_v2.js?v=20261223_6"></script>
 </body>
 
 </html>
