@@ -12944,6 +12944,26 @@ html[data-theme="christmas"] .home-ai-card {
   flex-wrap: wrap;
 }
 
+.hn-need-or-divider {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 4px 0 4px;
+  font-size: 10.5px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--text-muted);
+}
+
+.hn-need-or-divider::before,
+.hn-need-or-divider::after {
+  content: "";
+  flex: 1;
+  height: 1px;
+  background: rgba(255, 255, 255, 0.08);
+}
+
 .hn-crit-badge {
   display: inline-flex;
   align-items: center;

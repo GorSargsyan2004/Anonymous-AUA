@@ -694,9 +694,15 @@ def _deterministic_parse_swap_text(
         gened_level = "lower"
 
     days_pattern = "any"
-    if re.search(r"\b(tth|tt|tue/thu|tuesday|thursday)\b", low_need):
+    if re.search(
+        r"\b(?:tth|tt|tr|t\s*[/\-&]\s*(?:th|r)|tu(?:e|es)?\s*[/\-&,]\s*th(?:u|ur|urs|r)?|tuesday|thursday)\b",
+        low_need,
+    ):
         days_pattern = "tth"
-    elif re.search(r"\b(mwf|mon/wed/fri)\b", low_need):
+    elif re.search(
+        r"\b(?:mwf|m\s*[/\-]\s*w(?:\s*[/\-]\s*f)?|mon(?:day)?\s*[/\-,]\s*wed(?:nesday)?(?:\s*[/\-,]\s*fri(?:day)?)?)\b",
+        low_need,
+    ):
         days_pattern = "mwf"
 
     # Extract optional time window e.g. "12:00 pm ... 3:30 pm"
@@ -719,8 +725,12 @@ def _deterministic_parse_swap_text(
     need_items: List[Dict[str, Any]] = []
     if not is_giveaway:
         for ph in _split_phrases(need_part)[:6]:
-            # Skip pure criteria phrases so they don't also become redundant custom chips
-            if re.match(r"^(?:any\s+)?(?:suggestions?|gen\s*-?\s*eds?|any\s+days?|any\s+subjects?)(?:\s*\(.*\))?$", ph.strip(), re.I):
+            # Skip pure criteria phrases (e.g. "Suggestions on M/W/F", "Suggestions on Tue/Thr", "Any GenEd ...")
+            if re.match(
+                r"^(?:open\s+to\s+|any\s+)?(?:suggestions?|offers?|anything|gen\s*-?\s*eds?|any\s+days?|any\s+subjects?)(?:\s*(?:\(|on\b|for\b|in\b|at\b|from\b|between\b).*)?$",
+                ph.strip(),
+                re.I,
+            ):
                 continue
             if any_gened and re.search(r"\bgen\s*-?\s*ed\b", ph, re.I) and len(ph) > 25:
                 continue
@@ -853,16 +863,18 @@ async def parse_have_need_free_text(
                 else:
                     need_items.append({"kind": "custom", "course_id": None, "course_code": "", "section": "", "title": ph_s, "instructor": "", "schedule_times": "", "raw_schedule_times": "", "label": ph_s})
 
+        ai_days = str(parsed.get("days_pattern") or "").strip().lower()
+        fb_crit = fallback["need_criteria"]
         criteria = normalize_need_criteria(
             {
                 "is_giveaway": is_giveaway,
-                "open_to_suggestions": bool(parsed.get("open_to_suggestions", False)),
-                "any_gened": bool(parsed.get("any_gened", False)),
-                "gened_areas": parsed.get("gened_areas") or [],
-                "gened_level": parsed.get("gened_level") or "any",
-                "days_pattern": parsed.get("days_pattern") or "any",
-                "time_from": parsed.get("time_from") or "",
-                "time_to": parsed.get("time_to") or "",
+                "open_to_suggestions": bool(parsed.get("open_to_suggestions", False) or fb_crit.get("open_to_suggestions")),
+                "any_gened": bool(parsed.get("any_gened", False) or fb_crit.get("any_gened")),
+                "gened_areas": parsed.get("gened_areas") or fb_crit.get("gened_areas") or [],
+                "gened_level": (parsed.get("gened_level") if parsed.get("gened_level") in ("lower", "upper") else fb_crit.get("gened_level")) or "any",
+                "days_pattern": ai_days if ai_days in ("mwf", "tth") else fb_crit.get("days_pattern", "any"),
+                "time_from": parsed.get("time_from") or fb_crit.get("time_from") or "",
+                "time_to": parsed.get("time_to") or fb_crit.get("time_to") or "",
             }
         )
 

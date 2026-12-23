@@ -754,8 +754,13 @@ function _renderHnNeedBoxContent(p) {
   }
 
   const pillsHtml = pills.length ? `<div class="hn-crit-badges-wrap">${pills.join("")}</div>` : "";
+  const hasOpenMode = Boolean(crit.open_to_suggestions || crit.any_gened);
+  const orDividerHtml =
+    hasOpenMode && nItems.length > 0
+      ? `<div class="hn-need-or-divider"><span>or specific course${nItems.length > 1 ? "s" : ""}</span></div>`
+      : "";
   const itemsHtml = nItems.map((it) => _renderHnSideItemHtml(it, "var(--emerald)")).join("");
-  return `${pillsHtml}${itemsHtml}`;
+  return `${pillsHtml}${orDividerHtml}${itemsHtml}`;
 }
 
 async function copyHaveNeedForTelegram(postId) {

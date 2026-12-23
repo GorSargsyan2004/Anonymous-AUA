@@ -216,6 +216,30 @@ class TestHaveNeedV2(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(p5["need_criteria"]["is_giveaway"])
         self.assertEqual(p5["need_items"], [])
 
+        # 6. Multi-code with spaced/unspaced codes + 'Suggestions on M/W/F' + TG timestamp header
+        p6 = _deterministic_parse_swap_text(
+            f"[12/23/2026 7:25 PM] A.: Have : {self.c_music.course_code}, {self.c_cb.course_code[:3]} {self.c_cb.course_code[3:]}\n"
+            "Need: Suggestions on M/W/F",
+            self.catalog,
+        )
+        self.assertEqual(len(p6["have_items"]), 2)
+        self.assertEqual({it["course_id"] for it in p6["have_items"]}, {self.c_music.id, self.c_cb.id})
+        self.assertTrue(p6["need_criteria"]["open_to_suggestions"])
+        self.assertEqual(p6["need_criteria"]["days_pattern"], "mwf")
+        self.assertEqual(p6["need_items"], [])
+
+        # 7. Multi-line Have titles + Hybrid Need ('Suggestions on Tue/Thr , Global Health')
+        p7 = _deterministic_parse_swap_text(
+            "[12/23/2026 7:31 PM] .: Have:   Armenian Music\nConsumer Behavior\n\n"
+            "need:   Suggestions on Tue/Thr , Global Health",
+            self.catalog,
+        )
+        self.assertEqual([it["course_id"] for it in p7["have_items"]], [self.c_music.id, self.c_cb.id])
+        self.assertTrue(p7["need_criteria"]["open_to_suggestions"])
+        self.assertEqual(p7["need_criteria"]["days_pattern"], "tth")
+        self.assertEqual(len(p7["need_items"]), 1)
+        self.assertEqual(p7["need_items"][0]["course_id"], self.c_gh.id)
+
     def test_smart_matcher_gened_time_window_suggestions_and_giveaway(self) -> None:
         gened_map = {
             self.c_phil_aft.course_code.upper(): {"areas": ["AH", "SS"], "level": "lower"},
