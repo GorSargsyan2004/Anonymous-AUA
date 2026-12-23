@@ -4359,7 +4359,7 @@ a,
   border-radius: 24px;
   background:
     radial-gradient(circle at 15% 0%, rgba(var(--accent-rgb), 0.15), transparent 55%),
-    linear-gradient(165deg, rgba(12, 21, 42, 0.96), rgba(6, 11, 24, 0.98));
+    linear-gradient(165deg, rgba(var(--surface-elevated-rgb), 0.96), rgba(var(--surface-deep-rgb), 0.98));
   border: 1px solid rgba(var(--accent-rgb), 0.38);
   box-shadow:
     0 24px 64px rgba(0, 0, 0, 0.88),
@@ -12268,7 +12268,7 @@ html[data-theme="christmas"] .home-ai-card {
 }
 
 /* Live Jenzabar + Scheduler Finder Modal */
-.gened-finder-modal-card {
+.modal-card.gened-finder-modal-card {
   max-width: 820px;
   width: calc(100% - 24px);
   max-height: 86vh;

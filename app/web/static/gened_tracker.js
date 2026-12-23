@@ -924,6 +924,7 @@ async function openGenEdLiveFinder(areaKey = "ALL", levelHint = "any") {
   const modal = document.getElementById("genedLiveFinderModal");
   if (!modal) return;
   modal.classList.remove("hidden");
+  modal.classList.add("open");
 
   const areaSel = document.getElementById("genedFinderAreaSelect");
   const lvlSel = document.getElementById("genedFinderLevelSelect");
@@ -949,8 +950,17 @@ async function openGenEdLiveFinder(areaKey = "ALL", levelHint = "any") {
 }
 
 function closeGenEdLiveFinder() {
-  document.getElementById("genedLiveFinderModal")?.classList.add("hidden");
+  const modal = document.getElementById("genedLiveFinderModal");
+  if (!modal) return;
+  modal.classList.remove("open");
+  modal.classList.add("hidden");
 }
+
+document.addEventListener("keydown", (e) => {
+  if (e.key === "Escape") {
+    closeGenEdLiveFinder();
+  }
+});
 
 function addLiveGenEdToScheduler(jenzCourseId) {
   if (typeof addCourseToSchedule === "function") {
