@@ -4407,6 +4407,56 @@ a,
   transform: rotate(90deg);
 }
 
+.modal-header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  padding-bottom: 12px;
+  border-bottom: 1px solid rgba(var(--accent-rgb), 0.16);
+}
+
+.modal-title {
+  font-size: 18px;
+  font-weight: 800;
+  color: var(--text-white);
+  line-height: 1.25;
+  letter-spacing: -0.015em;
+}
+
+.modal-subtitle {
+  font-size: 12.5px;
+  color: var(--text-secondary);
+  margin-top: 3px;
+  line-height: 1.4;
+}
+
+.modal-close-btn {
+  width: 34px;
+  height: 34px;
+  flex-shrink: 0;
+  border-radius: 50%;
+  background: rgba(var(--surface-rgb), 0.82);
+  border: 1px solid rgba(var(--accent-rgb), 0.34);
+  color: var(--text-ice);
+  font-size: 20px;
+  line-height: 1;
+  font-weight: 600;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  padding: 0;
+  transition: background-color 0.18s ease, border-color 0.18s ease, color 0.18s ease, transform 0.18s ease;
+}
+
+.modal-close-btn:hover {
+  background: rgba(var(--accent-rgb), 0.24);
+  border-color: var(--neon-blue-bright);
+  color: var(--text-white);
+  transform: rotate(90deg);
+}
+
 /* Post Telegram Group Modal Custom Styles */
 .group-modal-card {
   max-width: 520px;
@@ -12269,12 +12319,14 @@ html[data-theme="christmas"] .home-ai-card {
 
 /* Live Jenzabar + Scheduler Finder Modal */
 .modal-card.gened-finder-modal-card {
-  max-width: 820px;
+  max-width: 840px;
   width: calc(100% - 24px);
-  max-height: 86vh;
+  max-height: 86dvh;
+  padding: 20px 22px;
   display: flex;
   flex-direction: column;
   gap: 12px;
+  overflow: hidden;
 }
 
 .gened-finder-filters {
@@ -12282,14 +12334,17 @@ html[data-theme="christmas"] .home-ai-card {
   grid-template-columns: 1.4fr 1fr 0.85fr auto;
   gap: 8px;
   align-items: center;
+  flex-shrink: 0;
 }
 
 .gened-finder-results {
   display: flex;
   flex-direction: column;
   gap: 8px;
+  flex: 1 1 auto;
+  min-height: 0;
   overflow-y: auto;
-  max-height: 55vh;
+  -webkit-overflow-scrolling: touch;
   padding-right: 4px;
 }
 
@@ -12324,16 +12379,182 @@ html[data-theme="christmas"] .home-ai-card {
 }
 
 @media (max-width: 768px) {
+  #view-gpa-tracker .subtabs-bar {
+    width: 100%;
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 4px;
+  }
+
+  #view-gpa-tracker .subtab-btn {
+    padding: 8px 6px;
+    font-size: 12px;
+    text-align: center;
+    justify-content: center;
+    white-space: nowrap;
+  }
+
   .gened-guest-banner {
     flex-direction: column;
     align-items: stretch;
+    padding: 12px 14px;
+  }
+
+  .gened-top-panel,
+  .gened-area-card,
+  .gened-picker-panel,
+  .gened-foundations-panel {
+    padding: 14px;
+  }
+
+  .gened-major-row {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .gened-major-select {
+    max-width: 100%;
+    width: 100%;
+  }
+
+  .gened-major-row > button {
+    width: 100%;
+    justify-content: center;
+    min-height: 40px;
+  }
+
+  .gened-area-footer {
+    display: grid;
+    grid-template-columns: 1fr 1.25fr;
+    gap: 8px;
+  }
+
+  .gened-area-footer button {
+    width: 100%;
+    margin-left: 0 !important;
+    min-height: 38px;
+    justify-content: center;
+  }
+
+  .gened-status-btn {
+    padding: 5px 11px;
+    font-size: 11.5px;
+    min-height: 32px;
+  }
+
+  .gened-swap-btn {
+    padding: 5px 9px;
+    font-size: 11.5px;
+    min-height: 32px;
+  }
+
+  .gened-picker-head-actions {
+    width: 100%;
+    justify-content: space-between;
+  }
+
+  .gened-picker-controls {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 8px;
+  }
+
+  .gened-filter-chips {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
+    scrollbar-width: none;
+    padding-bottom: 2px;
+  }
+
+  .gened-filter-chips::-webkit-scrollbar {
+    display: none;
+  }
+
+  .gened-filter-chips .sched-filter-chip {
+    flex-shrink: 0;
+    padding: 6px 12px;
+  }
+
+  .gened-catalog-results {
+    max-height: 360px;
   }
 
   .gened-custom-form {
     grid-template-columns: 1fr;
   }
 
+  .gened-found-item {
+    min-height: 54px;
+    padding: 11px 12px;
+  }
+
+  /* Mobile Full-Height Compact Sheet for Live GenEd Finder Modal */
+  #genedLiveFinderModal {
+    padding: 8px;
+    align-items: flex-end;
+  }
+
+  .modal-card.gened-finder-modal-card {
+    width: 100%;
+    max-width: 100%;
+    height: 90dvh;
+    max-height: 90dvh;
+    padding: 14px 14px calc(14px + env(safe-area-inset-bottom, 0px));
+    border-radius: 20px;
+    gap: 10px;
+  }
+
+  .modal-header {
+    padding-bottom: 10px;
+    gap: 10px;
+  }
+
+  .modal-title {
+    font-size: 16px;
+  }
+
+  .modal-subtitle {
+    font-size: 11.8px;
+  }
+
+  .modal-close-btn {
+    width: 36px;
+    height: 36px;
+    font-size: 21px;
+  }
+
   .gened-finder-filters {
-    grid-template-columns: 1fr;
+    grid-template-columns: 1fr 1fr;
+    gap: 7px;
+  }
+
+  #genedFinderSearchInput {
+    grid-column: 1 / -1;
+    padding: 9px 12px;
+  }
+
+  #genedFinderAreaSelect,
+  #genedFinderLevelSelect {
+    padding: 8px 10px;
+    font-size: 14px;
+  }
+
+  .gened-finder-filters .sched-fit-toggle {
+    grid-column: 1 / -1;
+    justify-content: center;
+    padding: 7px 10px;
+  }
+
+  .gened-finder-actions {
+    width: 100%;
+    display: flex;
+    gap: 7px;
+  }
+
+  .gened-finder-actions > button {
+    flex: 1;
+    min-height: 38px;
+    justify-content: center;
   }
 }
