@@ -1,10 +1,11 @@
 /* AUA Hub Service Worker (PWA Support & Offline Shell Cache) */
-const CACHE_NAME = "aua-hub-shell-v67";
+const CACHE_NAME = "aua-hub-shell-v68";
 const SHELL_ASSETS = [
   "/",
-  "/static/styles.css?v=20261222_5",
-  "/static/app.js?v=20261222_5",
-  "/static/scheduler_themes.js?v=20261222_5",
+  "/static/styles.css?v=20261223_1",
+  "/static/app.js?v=20261223_1",
+  "/static/scheduler_themes.js?v=20261223_1",
+  "/static/gened_tracker.js?v=20261223_1",
   "/static/partners/findaua-logo.png",
   "/static/partners/jenzareviews-logo.png",
   "/static/partners/auautils-logo.png",

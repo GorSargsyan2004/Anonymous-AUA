@@ -1253,6 +1253,58 @@ class UserScheduleState(Base):
     )
 
 
+class GenEdCatalogCourse(Base):
+    """Stores official AUA General Education courses synced from gened.aua.am."""
+    __tablename__ = "gened_catalog_courses"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    course_code: Mapped[str] = mapped_column(String(32), unique=True, nullable=False, index=True)
+    subject_code: Mapped[str] = mapped_column(String(16), nullable=False)
+    course_number: Mapped[str] = mapped_column(String(16), nullable=False)
+    course_title: Mapped[str] = mapped_column(String(256), nullable=False)
+    areas_json: Mapped[str] = mapped_column(
+        Text, default="[]", nullable=False, server_default=text("'[]'")
+    )
+    level: Mapped[str] = mapped_column(String(16), nullable=False)  # "lower" | "upper"
+    restricted_majors_json: Mapped[str] = mapped_column(
+        Text, default="[]", nullable=False, server_default=text("'[]'")
+    )
+    notes: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), onupdate=func.now(), nullable=False
+    )
+
+
+class UserGenEdState(Base):
+    """Stores an authenticated student's AUA major, GenEd breadth entries, and Foundation checklist."""
+    __tablename__ = "user_gened_states"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    user_id: Mapped[int] = mapped_column(
+        Integer, ForeignKey("web_users.id", ondelete="CASCADE"), unique=True, nullable=False, index=True
+    )
+    major_key: Mapped[str] = mapped_column(
+        String(24), default="", nullable=False, server_default=text("''")
+    )
+    military_exempt: Mapped[bool] = mapped_column(
+        Boolean, default=False, nullable=False, server_default=text("false")
+    )
+    foundations_json: Mapped[str] = mapped_column(
+        Text, default="{}", nullable=False, server_default=text("'{}'")
+    )
+    breadth_entries_json: Mapped[str] = mapped_column(
+        Text, default="[]", nullable=False, server_default=text("'[]'")
+    )
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), nullable=False
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), onupdate=func.now(), nullable=False
+    )
+
+    user = relationship("WebUser", foreign_keys=[user_id])
+
+
 # ==============================================================================
 # Telegram Anonymous Group Chats Models
 # ==============================================================================

@@ -677,6 +677,7 @@ const VALID_VIEWS = [
   "home",
   "ai-assistant",
   "gpa-tracker",
+  "trackers",
   "scheduler",
   "have-need",
   "feedbacks",
@@ -715,6 +716,8 @@ function replayHomeHeroAnimation() {
 function switchView(viewName, pushHistory = true) {
   if (viewName === "chat") {
     viewName = "spam-chat";
+  } else if (viewName === "trackers") {
+    viewName = "gpa-tracker";
   }
   if (!VALID_VIEWS.includes(viewName)) {
     viewName = "home";
@@ -726,6 +729,7 @@ function switchView(viewName, pushHistory = true) {
   closeGroupModal();
   if (typeof closeEmojiPicker === "function") closeEmojiPicker();
   if (typeof closeProfileMenu === "function") closeProfileMenu();
+  if (typeof closeGenEdLiveFinder === "function") closeGenEdLiveFinder();
 
   const prevView = state.activeView;
   if (prevView === "spam-chat" && viewName !== "spam-chat") {
@@ -952,6 +956,9 @@ async function checkCurrentSession() {
   if ((state.user?.id || null) !== prevUid) {
     if (typeof handleSchedulerAuthTransition === "function") {
       handleSchedulerAuthTransition();
+    }
+    if (typeof handleGenEdAuthTransition === "function") {
+      handleGenEdAuthTransition();
     }
     if (state.activeView === "profile") renderProfileView();
     else if (state.activeView === "have-need") loadHaveNeedPosts();
@@ -1240,6 +1247,9 @@ function _applySignedInAuthSession(res) {
   if (typeof handleSchedulerAuthTransition === "function") {
     handleSchedulerAuthTransition();
   }
+  if (typeof handleGenEdAuthTransition === "function") {
+    handleGenEdAuthTransition();
+  }
   renderNavbarAuth();
   closeAuthModal();
   refreshActiveViewData();
@@ -1408,6 +1418,9 @@ async function logoutUser() {
   }
   if (typeof clearLocalSchedulerState === "function") {
     clearLocalSchedulerState();
+  }
+  if (typeof clearLocalGenEdState === "function") {
+    clearLocalGenEdState();
   }
   updateUnreadBadge(0);
   renderNavbarAuth();
@@ -10027,21 +10040,29 @@ function initGpaTrackerView() {
 }
 
 function switchGpaSubtab(subtab) {
-  state.gpaSubtab = subtab === "tracker" ? "tracker" : "calculator";
+  state.gpaSubtab = subtab === "gened" ? "gened" : subtab === "calculator" ? "calculator" : "tracker";
   const btnCalc = document.getElementById("gpaSubtabCalc");
   const btnTrack = document.getElementById("gpaSubtabTracker");
+  const btnGened = document.getElementById("gpaSubtabGened");
   const viewCalc = document.getElementById("gpaCalculatorSubview");
   const viewTrack = document.getElementById("gpaTrackerSubview");
+  const viewGened = document.getElementById("gpaGenedSubview");
 
   if (btnCalc) btnCalc.classList.toggle("active", state.gpaSubtab === "calculator");
   if (btnTrack) btnTrack.classList.toggle("active", state.gpaSubtab === "tracker");
+  if (btnGened) btnGened.classList.toggle("active", state.gpaSubtab === "gened");
   if (viewCalc) viewCalc.style.display = state.gpaSubtab === "calculator" ? "block" : "none";
   if (viewTrack) viewTrack.style.display = state.gpaSubtab === "tracker" ? "block" : "none";
+  if (viewGened) viewGened.style.display = state.gpaSubtab === "gened" ? "block" : "none";
 
   if (state.gpaSubtab === "tracker") {
     renderGpaTrackerAuthState();
     if (state.user && !state.gpaCoursesLoaded) {
       loadGpaUserCourses(false);
+    }
+  } else if (state.gpaSubtab === "gened") {
+    if (typeof initGenEdTrackerView === "function") {
+      initGenEdTrackerView();
     }
   }
 }

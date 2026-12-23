@@ -94,6 +94,7 @@ from app.database.web_crud import (
     get_syllabus_cache_by_hash,
     get_synced_web_inbox,
     get_unread_notification_count,
+    get_user_gened_state,
     get_user_schedule_state,
     get_web_user_by_email,
     get_web_user_by_id,
@@ -102,6 +103,7 @@ from app.database.web_crud import (
     list_anon_post_comments,
     list_anonymous_public_posts,
     list_available_course_semesters,
+    list_gened_catalog_courses,
     list_have_need_posts,
     get_public_anonymous_group_category_counts,
     list_public_anonymous_group_chats,
@@ -120,6 +122,7 @@ from app.database.web_crud import (
     record_web_email_dispatch,
     report_anonymous_public_post,
     search_courses,
+    serialize_gened_catalog_course,
     serialize_user_course,
     serialize_user_notification,
     toggle_anon_comment_reaction,
@@ -131,6 +134,7 @@ from app.database.web_crud import (
     update_web_user_profile,
     upsert_or_link_google_web_user,
     upsert_syllabus_cache,
+    upsert_user_gened_state,
     upsert_user_schedule_state,
     verify_web_otp_and_register,
     verify_web_password_reset_otp,
@@ -5751,6 +5755,82 @@ async def api_put_scheduler_state(request: web.Request) -> web.Response:
             "plans": saved["plans"],
         }
     )
+
+
+# ------------------------------------------------------------------------------
+# 8A-4. GenEd Tracker Catalog & User Progress (/api/gened/*)
+# ------------------------------------------------------------------------------
+
+@routes.get("/api/gened/catalog")
+async def api_get_gened_catalog(request: web.Request) -> web.Response:
+    from app.services.gened_scraper import AUA_FOUNDATION_ITEMS, AUA_MAJORS, sync_gened_catalog
+
+    refresh = request.query.get("refresh") == "1"
+    user = await get_current_web_user(request) if refresh else None
+
+    async with get_db_session() as session:
+        courses = await list_gened_catalog_courses(session)
+        allow_forced = False
+        if refresh and user:
+            allow_forced, _ = check_rate_limit("global_scrape", "gened_catalog", max_calls=1, window_sec=300)
+        if not courses or allow_forced:
+            try:
+                await sync_gened_catalog(session)
+                courses = await list_gened_catalog_courses(session)
+            except Exception as exc:
+                logger.warning("GenEd catalog sync failed: %s", exc)
+
+    return web.json_response(
+        {
+            "ok": True,
+            "count": len(courses),
+            "majors": AUA_MAJORS,
+            "foundations": AUA_FOUNDATION_ITEMS,
+            "courses": [serialize_gened_catalog_course(c) for c in courses],
+        }
+    )
+
+
+@routes.get("/api/gened/state")
+async def api_get_gened_state(request: web.Request) -> web.Response:
+    user = await get_current_web_user(request)
+    if not user:
+        return web.json_response({"error": "Authentication required."}, status=401)
+
+    async with get_db_session() as session:
+        state_data = await get_user_gened_state(session, user_id=user.id)
+
+    return web.json_response({"ok": True, **state_data})
+
+
+@routes.put("/api/gened/state")
+async def api_put_gened_state(request: web.Request) -> web.Response:
+    user = await get_current_web_user(request)
+    if not user:
+        return web.json_response({"error": "Authentication required."}, status=401)
+
+    allowed, retry = check_rate_limit("gened_state_write", str(user.id), max_calls=60, window_sec=60)
+    if not allowed:
+        return web.json_response({"error": f"Too many updates. Please wait {retry}s."}, status=429)
+
+    try:
+        data = await request.json()
+        if not isinstance(data, dict):
+            return web.json_response({"error": "Invalid JSON body."}, status=400)
+    except Exception:
+        return web.json_response({"error": "Invalid JSON body."}, status=400)
+
+    async with get_db_session() as session:
+        saved = await upsert_user_gened_state(
+            session=session,
+            user_id=user.id,
+            major_key=data.get("major_key", ""),
+            military_exempt=data.get("military_exempt", False),
+            raw_foundations=data.get("foundations", {}),
+            raw_breadth_entries=data.get("breadth_entries", []),
+        )
+
+    return web.json_response({"ok": True, **saved})
 
 
 # ------------------------------------------------------------------------------

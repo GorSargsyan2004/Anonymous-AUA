@@ -37,6 +37,7 @@ from app.database.models import (
     BotActivitySnapshot,
     ChatInvite,
     Course,
+    GenEdCatalogCourse,
     GroupChat,
     GroupChatMember,
     HaveNeedPost,
@@ -50,6 +51,7 @@ from app.database.models import (
     TelegramGroup,
     User,
     UserCourse,
+    UserGenEdState,
     UserNotification,
     UserScheduleState,
     WebAnalyticsEvent,
@@ -3929,3 +3931,194 @@ async def upsert_user_schedule_state(
         "active_plan_key": active_key,
         "plans": plans,
     }
+
+
+# ==============================================================================
+# GenEd Tracker Catalog & Persistent User State CRUD
+# ==============================================================================
+
+GENED_VALID_AREAS: Tuple[str, ...] = ("AH", "SS", "QS")
+GENED_VALID_LEVELS: Tuple[str, ...] = ("lower", "upper")
+GENED_VALID_STATUSES: Tuple[str, ...] = ("completed", "in_progress", "planned")
+GENED_VALID_FOUNDATION_STATUSES: Tuple[str, ...] = ("none", "in_progress", "completed")
+
+
+def serialize_gened_catalog_course(c: GenEdCatalogCourse) -> Dict[str, Any]:
+    try:
+        areas = json.loads(c.areas_json or "[]")
+    except Exception:
+        areas = []
+    try:
+        restricted = json.loads(c.restricted_majors_json or "[]")
+    except Exception:
+        restricted = []
+    return {
+        "course_code": c.course_code,
+        "subject_code": c.subject_code,
+        "course_number": c.course_number,
+        "course_title": c.course_title,
+        "areas": [a for a in areas if a in GENED_VALID_AREAS],
+        "level": c.level if c.level in GENED_VALID_LEVELS else "lower",
+        "restricted_majors": [str(m) for m in restricted if m],
+        "notes": c.notes or "",
+    }
+
+
+async def list_gened_catalog_courses(session: AsyncSession) -> List[GenEdCatalogCourse]:
+    stmt = select(GenEdCatalogCourse).order_by(
+        GenEdCatalogCourse.subject_code.asc(),
+        GenEdCatalogCourse.course_number.asc(),
+    )
+    return list((await session.execute(stmt)).scalars().all())
+
+
+def normalize_gened_user_payload(
+    major_key: Any,
+    military_exempt: Any,
+    raw_foundations: Any,
+    raw_breadth_entries: Any,
+) -> Dict[str, Any]:
+    from app.services.gened_scraper import AUA_FOUNDATION_KEYS, AUA_MAJOR_KEYS
+
+    clean_major = str(major_key or "").strip().upper()
+    if clean_major not in AUA_MAJOR_KEYS:
+        clean_major = ""
+
+    clean_mil = bool(military_exempt)
+
+    clean_foundations: Dict[str, str] = {}
+    if isinstance(raw_foundations, dict):
+        for k, v in raw_foundations.items():
+            key = str(k or "").strip()
+            val = str(v or "none").strip().lower()
+            if key in AUA_FOUNDATION_KEYS and val in GENED_VALID_FOUNDATION_STATUSES:
+                if val != "none":
+                    clean_foundations[key] = val
+
+    clean_entries: List[Dict[str, Any]] = []
+    seen_codes = set()
+    seen_ids = set()
+    if isinstance(raw_breadth_entries, list):
+        for item in raw_breadth_entries:
+            if not isinstance(item, dict):
+                continue
+            code = re.sub(r"\s+", "", _clean_text_field(item.get("course_code"), 32)).upper()
+            title = _clean_text_field(item.get("course_title"), 180)
+            if not code or not title:
+                continue
+            if code in seen_codes:
+                # Enforce AUA's strict no-double-counting rule across areas
+                continue
+            assigned_area = str(item.get("assigned_area") or "").strip().upper()
+            if assigned_area not in GENED_VALID_AREAS:
+                continue
+
+            raw_elig = item.get("eligible_areas")
+            eligible: List[str] = []
+            if isinstance(raw_elig, list):
+                for a in raw_elig:
+                    au = str(a or "").strip().upper()
+                    if au in GENED_VALID_AREAS and au not in eligible:
+                        eligible.append(au)
+            if assigned_area not in eligible:
+                eligible.append(assigned_area)
+            eligible.sort(key=lambda x: GENED_VALID_AREAS.index(x))
+
+            level = str(item.get("level") or "").strip().lower()
+            if level not in GENED_VALID_LEVELS:
+                m_num = re.search(r"(\d+)", code)
+                level = "upper" if (m_num and int(m_num.group(1)) >= 200) else "lower"
+
+            status = str(item.get("status") or "completed").strip().lower()
+            if status not in GENED_VALID_STATUSES:
+                status = "completed"
+
+            entry_id = _clean_text_field(item.get("id"), 48)
+            if not entry_id or not re.match(r"^[A-Za-z0-9_-]+$", entry_id) or entry_id in seen_ids:
+                entry_id = f"ge_{secrets.token_hex(6)}"
+            seen_ids.add(entry_id)
+            seen_codes.add(code)
+
+            clean_entries.append(
+                {
+                    "id": entry_id,
+                    "course_code": code,
+                    "course_title": title,
+                    "assigned_area": assigned_area,
+                    "eligible_areas": eligible,
+                    "level": level,
+                    "status": status,
+                    "is_custom": bool(item.get("is_custom", False)),
+                    "notes": _clean_text_field(item.get("notes"), 200),
+                }
+            )
+            if len(clean_entries) >= 30:
+                break
+
+    return {
+        "major_key": clean_major,
+        "military_exempt": clean_mil,
+        "foundations": clean_foundations,
+        "breadth_entries": clean_entries,
+    }
+
+
+async def get_user_gened_state(session: AsyncSession, user_id: int) -> Dict[str, Any]:
+    stmt = select(UserGenEdState).where(UserGenEdState.user_id == user_id)
+    row = (await session.execute(stmt)).scalar_one_or_none()
+    if not row:
+        return {
+            "major_key": "",
+            "military_exempt": False,
+            "foundations": {},
+            "breadth_entries": [],
+        }
+    try:
+        foundations = json.loads(row.foundations_json or "{}")
+    except Exception:
+        foundations = {}
+    try:
+        entries = json.loads(row.breadth_entries_json or "[]")
+    except Exception:
+        entries = []
+    return normalize_gened_user_payload(
+        major_key=row.major_key,
+        military_exempt=row.military_exempt,
+        raw_foundations=foundations,
+        raw_breadth_entries=entries,
+    )
+
+
+async def upsert_user_gened_state(
+    session: AsyncSession,
+    user_id: int,
+    major_key: Any,
+    military_exempt: Any,
+    raw_foundations: Any,
+    raw_breadth_entries: Any,
+) -> Dict[str, Any]:
+    clean = normalize_gened_user_payload(
+        major_key=major_key,
+        military_exempt=military_exempt,
+        raw_foundations=raw_foundations,
+        raw_breadth_entries=raw_breadth_entries,
+    )
+    stmt = select(UserGenEdState).where(UserGenEdState.user_id == user_id)
+    row = (await session.execute(stmt)).scalar_one_or_none()
+    if row:
+        row.major_key = clean["major_key"]
+        row.military_exempt = clean["military_exempt"]
+        row.foundations_json = json.dumps(clean["foundations"], ensure_ascii=False)
+        row.breadth_entries_json = json.dumps(clean["breadth_entries"], ensure_ascii=False)
+        row.updated_at = datetime.now(timezone.utc)
+    else:
+        row = UserGenEdState(
+            user_id=user_id,
+            major_key=clean["major_key"],
+            military_exempt=clean["military_exempt"],
+            foundations_json=json.dumps(clean["foundations"], ensure_ascii=False),
+            breadth_entries_json=json.dumps(clean["breadth_entries"], ensure_ascii=False),
+        )
+        session.add(row)
+    await session.commit()
+    return clean

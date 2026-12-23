@@ -38,7 +38,7 @@
   <link rel="icon" type="image/png" sizes="32x32" href="/static/favicon-32x32.png?v=20261113_1" />
   <link rel="icon" type="image/png" sizes="192x192" href="/static/favicon-192x192.png?v=20261113_1" />
   <link rel="shortcut icon" href="/favicon.ico?v=20261113_1" />
-  <link rel="stylesheet" href="/static/styles.css?v=20261222_5" />
+  <link rel="stylesheet" href="/static/styles.css?v=20261223_1" />
 </head>
 
 <body>
@@ -78,7 +78,7 @@
             <span class="ai-sparkle-icon">✦</span> AI Assistant
           </button>
           <button class="nav-tab" data-view="gpa-tracker" onclick="switchView('gpa-tracker')">
-            GPA Tracker
+            Trackers
           </button>
           <button class="nav-tab" data-view="scheduler" onclick="switchView('scheduler')">
             Scheduler
@@ -286,10 +286,9 @@
           <div class="glass-card home-module-card hero-reveal-card" style="--card-d: 0.55s;"
             onclick="switchView('gpa-tracker')">
             <div>
-              <h3>GPA Tracker <span class="arrow">&rarr;</span></h3>
-              <p style="margin-top:6px;">Calculate your AUA semester &amp; cumulative GPA or upload syllabi to track
-                live
-                target scores across assignments.</p>
+              <h3>Trackers <span class="arrow">&rarr;</span></h3>
+              <p style="margin-top:6px;">Track syllabi &amp; live grades, plan your AH/SS/QS GenEd &amp; Foundation
+                requirements by major, and calculate your AUA 4.0 GPA.</p>
             </div>
           </div>
 
@@ -594,21 +593,24 @@
     </section>
 
     <!-- ======================================================================
-         VIEW 0.75: <GPA Tracker> AUA 4.0 GPA Calculator & AI Course Tracker
+         VIEW 0.75: <Trackers> Course Tracker, GenEd Tracker & GPA Calculator
          ====================================================================== -->
     <section id="view-gpa-tracker" class="view-section">
       <div class="section-header">
         <div>
-          <h1 class="section-title">AUA <span class="text-illuminate">GPA Tracker</span></h1>
+          <h1 class="section-title">AUA <span class="text-illuminate">Trackers</span></h1>
           <p class="section-subtitle">
-            Calculate your Semester &amp; Cumulative GPA on AUA's official 4.0 scale, or track live assignment weights
-            and required scores with AI syllabus parsing.
+            Track live course syllabi &amp; target grades, map your GenEd breadth (AH, SS, QS) &amp; Foundation
+            requirements by major, or calculate your AUA 4.0 GPA.
           </p>
         </div>
 
         <div class="subtabs-bar" style="margin-bottom: 0;">
           <button type="button" id="gpaSubtabTracker" class="subtab-btn active" onclick="switchGpaSubtab('tracker')">
             Course Tracker
+          </button>
+          <button type="button" id="gpaSubtabGened" class="subtab-btn" onclick="switchGpaSubtab('gened')">
+            GenEd Tracker
           </button>
           <button type="button" id="gpaSubtabCalc" class="subtab-btn" onclick="switchGpaSubtab('calculator')">
             GPA Calculator
@@ -830,6 +832,146 @@
 
           <!-- Active Course Detail View -->
           <div id="gpaActiveCourseEditor"></div>
+        </div>
+      </div>
+
+      <!-- SUB-VIEW 3: GenEd Tracker (AY 2026-2027 Official AH/SS/QS + Foundations) -->
+      <div id="gpaGenedSubview" class="gpa-subview" style="display: none;">
+        <!-- Guest Save Notice (Non-Blocking) -->
+        <div id="genedGuestBanner" class="glass-card gened-guest-banner hidden">
+          <div class="gened-guest-banner-text">
+            <strong>Guest Preview:</strong> Sign in with your AUA account to automatically save your major, GenEd
+            breadth courses, and Foundation checklist across devices.
+          </div>
+          <button type="button" class="btn-illuminated btn-sm" onclick="openAuthModal('login')">
+            Sign In to Save
+          </button>
+        </div>
+
+        <!-- Top Bar: Major Selector + Overall Progress HUD -->
+        <div class="glass-panel gened-top-panel">
+          <div class="gened-major-cluster">
+            <label class="field-label" for="genedMajorSelect" style="margin-bottom:4px;">Your AUA Major</label>
+            <div class="gened-major-row">
+              <select id="genedMajorSelect" class="select-glass gened-major-select"
+                onchange="handleGenEdMajorChange(this.value)"></select>
+              <button type="button" class="btn-illuminated btn-sm" onclick="openGenEdLiveFinder('ALL', 'any')"
+                title="Browse official GenEd courses offered in the current Jenzabar semester">
+                Find Available This Semester &rarr;
+              </button>
+            </div>
+            <p id="genedMajorNote" class="gened-major-note">
+              Select your major to automatically apply official AUA breadth requirements and course restrictions.
+            </p>
+          </div>
+
+          <div class="gened-hud-summary">
+            <div class="gened-hud-pills">
+              <span id="genedBreadthSummaryPill" class="gened-summary-pill">Breadth: 0 / 9</span>
+              <span id="genedFoundationSummaryPill" class="gened-summary-pill">Foundations: 0 / 11</span>
+              <span id="genedSaveStatusPill" class="sched-save-pill hidden">✓ Saved</span>
+            </div>
+            <div class="gened-rule-hint">
+              AUA Rule (Summer 2026+): Per required area, take at least <strong>1 Lower (100)</strong> + <strong>1
+                Upper (200)</strong> + <strong>1 additional</strong> at either level. No double-counting across areas.
+            </div>
+          </div>
+        </div>
+
+        <!-- 3 Disciplinary Area Breadth Cards (AH, SS, QS) -->
+        <div id="genedAreasGrid" class="gened-areas-grid"></div>
+
+        <!-- Official gened.aua.am Course Picker + Custom Entry -->
+        <div class="glass-panel gened-picker-panel">
+          <div class="gened-picker-head">
+            <div>
+              <h2 class="sched-panel-title">Add GenEd Breadth Course</h2>
+              <p id="genedCatalogMetaSub" class="sched-panel-sub">
+                Synced from official gened.aua.am catalog &bull; Multi-area courses can be swapped anytime
+              </p>
+            </div>
+            <div class="gened-picker-head-actions">
+              <label class="sched-fit-toggle" title="Hide courses not open to your selected major as GenEd">
+                <input type="checkbox" id="genedHideRestrictedCheckbox" checked onchange="renderGenEdCatalogPicker()" />
+                <span>Eligible for my major</span>
+              </label>
+              <select id="genedDefaultStatusSelect" class="select-glass gened-status-select"
+                aria-label="Default status when adding">
+                <option value="completed">Add as: Completed</option>
+                <option value="in_progress">Add as: In Progress</option>
+                <option value="planned">Add as: Planned</option>
+              </select>
+            </div>
+          </div>
+
+          <div class="gened-picker-controls">
+            <div class="sched-search-input-wrap" style="flex:1;">
+              <input type="text" id="genedCatalogSearchInput" class="input-glass sched-search-input"
+                placeholder="Search official GenEd courses e.g. CHSS110, Philosophy, Ethics, QS, 200..."
+                autocomplete="off" oninput="handleGenEdCatalogSearchInput()" />
+              <button type="button" id="genedCatalogClearBtn" class="sched-search-clear hidden"
+                onclick="clearGenEdCatalogSearch()" aria-label="Clear GenEd search">&times;</button>
+            </div>
+
+            <div class="gened-filter-chips" role="group" aria-label="Filter GenEd catalog">
+              <button type="button" class="sched-filter-chip active" data-gened-area="ALL"
+                onclick="setGenEdPickerAreaFilter('ALL')">All</button>
+              <button type="button" class="sched-filter-chip" data-gened-area="AH"
+                onclick="setGenEdPickerAreaFilter('AH')">AH</button>
+              <button type="button" class="sched-filter-chip" data-gened-area="SS"
+                onclick="setGenEdPickerAreaFilter('SS')">SS</button>
+              <button type="button" class="sched-filter-chip" data-gened-area="QS"
+                onclick="setGenEdPickerAreaFilter('QS')">QS</button>
+              <button type="button" class="sched-filter-chip" data-gened-level="lower"
+                onclick="toggleGenEdPickerLevelFilter('lower')">100-Level</button>
+              <button type="button" class="sched-filter-chip" data-gened-level="upper"
+                onclick="toggleGenEdPickerLevelFilter('upper')">200-Level</button>
+            </div>
+          </div>
+
+          <div id="genedCatalogResults" class="gened-catalog-results" aria-live="polite"></div>
+
+          <!-- Custom / Transfer / Special-Topics GenEd Entry Fallback -->
+          <div class="gened-custom-add-wrap">
+            <button type="button" class="btn-glass btn-sm" onclick="toggleGenEdCustomEntryForm()">
+              + Add Custom / Transfer / Special-Topics Course
+            </button>
+            <form id="genedCustomEntryForm" class="gened-custom-form hidden" onsubmit="submitGenEdCustomCourse(event)">
+              <input type="text" id="genedCustomCode" class="input-glass" placeholder="Code (e.g. CHSS299)" maxlength="32"
+                required />
+              <input type="text" id="genedCustomTitle" class="input-glass" placeholder="Course Title" maxlength="160"
+                required />
+              <select id="genedCustomArea" class="select-glass">
+                <option value="AH">AH — Arts &amp; Humanities</option>
+                <option value="SS">SS — Social Sciences</option>
+                <option value="QS">QS — Quantitative Sciences</option>
+              </select>
+              <select id="genedCustomLevel" class="select-glass">
+                <option value="lower">Lower (100-level)</option>
+                <option value="upper">Upper (200-level)</option>
+              </select>
+              <button type="submit" class="btn-illuminated btn-sm">Add</button>
+            </form>
+          </div>
+        </div>
+
+        <!-- Foundation & Non-Credit Mandates Checklist (AY 2026-2027) -->
+        <div class="glass-panel gened-foundations-panel">
+          <div class="gened-foundations-head">
+            <div>
+              <h2 class="sched-panel-title">Foundation &amp; Mandated Requirements</h2>
+              <p class="sched-panel-sub">
+                6 credit-bearing foundation courses (18 cr) + non-credit requirements (PE updated to 2 courses starting
+                Summer 2026) &bull; Click any item to cycle status
+              </p>
+            </div>
+            <label class="sched-fit-toggle" title="Completed military service waives FND 152 First Aid & FND 153 Civil Defense (Pativ Unem is not exempt)">
+              <input type="checkbox" id="genedMilitaryExemptCheckbox" onchange="toggleGenEdMilitaryExempt(this.checked)" />
+              <span>Military Service Exempt (First Aid &amp; Civil Defense)</span>
+            </label>
+          </div>
+
+          <div id="genedFoundationsGrid" class="gened-foundations-grid"></div>
         </div>
       </div>
     </section>
@@ -2424,8 +2566,46 @@
     </div>
   </div>
 
-  <script src="/static/app.js?v=20261222_5"></script>
-  <script src="/static/scheduler_themes.js?v=20261222_5"></script>
+  <!-- Live Jenzabar + Scheduler GenEd Finder Modal -->
+  <div id="genedLiveFinderModal" class="modal-backdrop hidden" onclick="if(event.target===this) closeGenEdLiveFinder()">
+    <div class="glass-panel modal-card gened-finder-modal-card">
+      <div class="modal-header">
+        <div>
+          <h2 id="genedFinderTitle" class="modal-title">Available GenEd Sections This Semester</h2>
+          <p id="genedFinderSubtitle" class="modal-subtitle">
+            Official GenEd courses currently open in Jenzabar, checked against your major &amp; Scheduler plan.
+          </p>
+        </div>
+        <button type="button" class="modal-close-btn" onclick="closeGenEdLiveFinder()" aria-label="Close">&times;</button>
+      </div>
+
+      <div class="gened-finder-filters">
+        <input type="text" id="genedFinderSearchInput" class="input-glass"
+          placeholder="Filter by code, title, professor, or time..." oninput="renderGenEdLiveFinderResults()" />
+        <select id="genedFinderAreaSelect" class="select-glass" onchange="renderGenEdLiveFinderResults()">
+          <option value="ALL">All Areas (AH/SS/QS)</option>
+          <option value="AH">AH — Arts &amp; Humanities</option>
+          <option value="SS">SS — Social Sciences</option>
+          <option value="QS">QS — Quantitative Sciences</option>
+        </select>
+        <select id="genedFinderLevelSelect" class="select-glass" onchange="renderGenEdLiveFinderResults()">
+          <option value="any">Any Level</option>
+          <option value="lower">Lower (100-level)</option>
+          <option value="upper">Upper (200-level)</option>
+        </select>
+        <label class="sched-fit-toggle" title="Only show sections that do not collide with your active Scheduler plan">
+          <input type="checkbox" id="genedFinderFitSchedulerCheckbox" onchange="renderGenEdLiveFinderResults()" />
+          <span>Fits my Scheduler</span>
+        </label>
+      </div>
+
+      <div id="genedFinderResults" class="gened-finder-results"></div>
+    </div>
+  </div>
+
+  <script src="/static/app.js?v=20261223_1"></script>
+  <script src="/static/scheduler_themes.js?v=20261223_1"></script>
+  <script src="/static/gened_tracker.js?v=20261223_1"></script>
 </body>
 
 </html>
