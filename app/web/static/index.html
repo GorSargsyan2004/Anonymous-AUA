@@ -38,7 +38,7 @@
   <link rel="icon" type="image/png" sizes="32x32" href="/static/favicon-32x32.png?v=20261113_1" />
   <link rel="icon" type="image/png" sizes="192x192" href="/static/favicon-192x192.png?v=20261113_1" />
   <link rel="shortcut icon" href="/favicon.ico?v=20261113_1" />
-  <link rel="stylesheet" href="/static/styles.css?v=20261223_7" />
+  <link rel="stylesheet" href="/static/styles.css?v=20261223_8" />
 </head>
 
 <body>
@@ -1274,10 +1274,14 @@
         </div>
       </div>
 
-      <div class="mobile-form-toggle-bar">
+      <div class="mobile-form-toggle-bar hn-mobile-cta-bar">
         <button type="button" id="hnMobileFormToggleBtn" class="btn-illuminated mobile-form-toggle-btn"
           onclick="toggleMobileFormPanel('hnFormPanel', 'hnMobileFormToggleBtn', '+ Post a Swap or Giveaway', 'Hide Swap Form')">
           + Post a Swap or Giveaway
+        </button>
+        <button type="button" id="hnMobileQuickPasteBtn" class="btn-glass hn-mobile-paste-btn"
+          onclick="openHaveNeedMobileQuickFill()" title="Paste a swap message from Telegram to auto-fill">
+          ✨ Paste TG
         </button>
       </div>
 
@@ -1324,16 +1328,20 @@
             <input type="hidden" id="hnEditingPostId" value="" />
 
             <!-- 1. Courses I HAVE (1–6 sections, any-section, or free text) -->
-            <div class="course-picker-wrapper hn-field-block">
+            <div id="havePickerWrapper" class="course-picker-wrapper hn-field-block">
               <div class="hn-label-row">
                 <label class="field-label" for="haveCourseSearch" style="margin-bottom:0;">Courses I HAVE</label>
-                <span class="hn-label-hint">Pick 1+ sections or press Enter for custom text</span>
+                <span class="hn-label-hint">Pick 1+ sections or add custom text</span>
               </div>
               <div id="haveSelectedContainer" class="hn-chips-list"></div>
-              <input type="text" id="haveCourseSearch" class="input-glass"
-                placeholder="Search code, title, prof (or type custom &amp; press Enter)..." autocomplete="off"
-                onfocus="openCourseDropdown('have')" oninput="filterCourseDropdown('have', this.value)"
-                onkeydown="handleHaveNeedInputKeydown(event, 'have')" />
+              <div class="hn-input-with-add">
+                <input type="text" id="haveCourseSearch" class="input-glass" enterkeyhint="done"
+                  placeholder="Search code, title, prof, or custom text..." autocomplete="off"
+                  onfocus="openCourseDropdown('have')" oninput="filterCourseDropdown('have', this.value)"
+                  onkeydown="handleHaveNeedInputKeydown(event, 'have')" />
+                <button type="button" id="haveCustomAddBtn" class="btn-glass btn-sm hn-inline-add-btn hidden"
+                  onclick="commitHaveNeedTypedInput('have')">+ Add</button>
+              </div>
               <div id="haveCourseDropdown" class="course-dropdown"></div>
             </div>
 
@@ -1413,11 +1421,15 @@
               <!-- Specific / Custom Need Course Picker (Hidden when Free Giveaway is active) -->
               <div id="hnNeedCoursesPickerWrap" class="course-picker-wrapper" style="margin-top:8px;">
                 <div id="needSelectedContainer" class="hn-chips-list"></div>
-                <input type="text" id="needCourseSearch" class="input-glass"
-                  placeholder="Add specific course(s), prof, or custom text (optional if criteria selected)..."
-                  autocomplete="off" onfocus="openCourseDropdown('need')"
-                  oninput="filterCourseDropdown('need', this.value)"
-                  onkeydown="handleHaveNeedInputKeydown(event, 'need')" />
+                <div class="hn-input-with-add">
+                  <input type="text" id="needCourseSearch" class="input-glass" enterkeyhint="done"
+                    placeholder="Specific course, prof, or custom text (optional)..."
+                    autocomplete="off" onfocus="openCourseDropdown('need')"
+                    oninput="filterCourseDropdown('need', this.value)"
+                    onkeydown="handleHaveNeedInputKeydown(event, 'need')" />
+                  <button type="button" id="needCustomAddBtn" class="btn-glass btn-sm hn-inline-add-btn hidden"
+                    onclick="commitHaveNeedTypedInput('need')">+ Add</button>
+                </div>
                 <div id="needCourseDropdown" class="course-dropdown"></div>
               </div>
             </div>
@@ -1509,12 +1521,16 @@
               <div class="hn-search-cluster">
                 <select id="hnSearchScopeSelect" class="select-glass hn-scope-select"
                   aria-label="Search scope" onchange="loadHaveNeedPosts()">
-                  <option value="all">In Have &amp; Need</option>
-                  <option value="have">In HAVE (Available)</option>
-                  <option value="need">In NEED (Wanted)</option>
+                  <option value="all">All Fields</option>
+                  <option value="have">In HAVE</option>
+                  <option value="need">In NEED</option>
                 </select>
-                <input type="text" id="hnFeedSearch" class="input-glass hn-feed-search-input"
-                  placeholder="Search course, prof, GenEd, time..." oninput="debouncedLoadHaveNeedPosts()" />
+                <div class="hn-feed-search-wrap">
+                  <input type="text" id="hnFeedSearch" class="input-glass hn-feed-search-input"
+                    placeholder="Search course, prof, GenEd, time..." oninput="onHaveNeedFeedSearchInput(this.value)" />
+                  <button type="button" id="hnFeedSearchClearBtn" class="hn-search-clear-btn hidden"
+                    onclick="clearHaveNeedFeedSearch()" aria-label="Clear search">&times;</button>
+                </div>
               </div>
             </div>
 
@@ -2753,7 +2769,7 @@
   <script src="/static/app.js?v=20261223_5"></script>
   <script src="/static/scheduler_themes.js?v=20261223_1"></script>
   <script src="/static/gened_tracker.js?v=20261223_2"></script>
-  <script src="/static/have_need_v2.js?v=20261223_7"></script>
+  <script src="/static/have_need_v2.js?v=20261223_8"></script>
 </body>
 
 </html>

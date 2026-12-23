@@ -119,6 +119,20 @@ function toggleHaveNeedQuickFill(forceState) {
   }
 }
 
+function openHaveNeedMobileQuickFill() {
+  if (typeof openMobileFormPanel === "function") {
+    openMobileFormPanel("hnFormPanel", "hnMobileFormToggleBtn", "Hide Swap Form");
+  }
+  toggleHaveNeedQuickFill(true);
+  const drawer = document.getElementById("hnQuickFillDrawer");
+  if (drawer) {
+    setTimeout(() => {
+      drawer.scrollIntoView({ behavior: "smooth", block: "start" });
+      document.getElementById("hnQuickFillTextarea")?.focus();
+    }, 60);
+  }
+}
+
 async function runHaveNeedQuickFill() {
   const ta = document.getElementById("hnQuickFillTextarea");
   const btn = document.getElementById("hnQuickFillRunBtn");
@@ -174,10 +188,37 @@ function _getHnItemsArray(kind) {
   return kind === "have" ? state.hnHaveItems : state.hnNeedItems;
 }
 
+function _syncHnInlineAddBtn(kind, rawVal) {
+  const btn = document.getElementById(`${kind}CustomAddBtn`);
+  if (!btn) return;
+  const show = String(rawVal || "").trim().length >= 2;
+  btn.classList.toggle("hidden", !show);
+}
+
+function closeCourseDropdown(kind) {
+  document.getElementById(`${kind}CourseDropdown`)?.classList.remove("open");
+}
+
 function openCourseDropdown(kind) {
+  const other = kind === "have" ? "need" : "have";
+  closeCourseDropdown(other);
+
+  const inp = document.getElementById(`${kind}CourseSearch`);
+  if (window.innerWidth <= 768 && inp) {
+    const wrap = inp.closest(".course-picker-wrapper");
+    if (wrap) {
+      setTimeout(() => {
+        const rect = wrap.getBoundingClientRect();
+        if (rect.top > 180 || rect.top < 70) {
+          wrap.scrollIntoView({ behavior: "smooth", block: "start" });
+        }
+      }, 90);
+    }
+  }
+
   ensureCoursesCatalogLoaded().then(() => {
-    const inp = document.getElementById(`${kind}CourseSearch`);
-    filterCourseDropdown(kind, inp ? inp.value : "");
+    const curInp = document.getElementById(`${kind}CourseSearch`);
+    filterCourseDropdown(kind, curInp ? curInp.value : "");
   });
 }
 
@@ -186,6 +227,7 @@ function filterCourseDropdown(kind, query) {
   if (!dropdown) return;
 
   const rawQ = (query || "").trim();
+  _syncHnInlineAddBtn(kind, rawQ);
   const q = rawQ.toLowerCase();
   const tokens = q ? q.split(/\s+/).filter(Boolean) : [];
   const catalog = state.courses || [];
@@ -200,6 +242,32 @@ function filterCourseDropdown(kind, query) {
   matches = matches.slice(0, 35);
 
   const parts = [];
+
+  if (window.innerWidth <= 768) {
+    parts.push(`
+      <div class="hn-dropdown-mobile-bar">
+        <span>${rawQ ? `${matches.length} section match${matches.length === 1 ? "" : "es"}` : "Tap a course or type custom text"}</span>
+        <button type="button" class="hn-dropdown-close-btn" onclick="closeCourseDropdown('${kind}')">Done &times;</button>
+      </div>
+    `);
+  }
+
+  // Put custom text option right near top when few/no catalog matches so mobile users don't scroll 35 rows
+  const customOptionHtml =
+    rawQ.length >= 2
+      ? `
+      <div class="course-option hn-custom-text-option" onclick="addHaveNeedCustomTextChip('${kind}', '${encodeJsAttr(rawQ)}')">
+        <div class="course-option-top">
+          <span>+ Add custom text: <strong>"${escapeHtml(rawQ)}"</strong></span>
+          <span class="hn-opt-tag">Free Text</span>
+        </div>
+      </div>
+    `
+      : "";
+
+  if (customOptionHtml && matches.length <= 4) {
+    parts.push(customOptionHtml);
+  }
 
   // Group distinct course codes for quick "Any Section of CODE" option when searching
   if (tokens.length > 0 && matches.length > 1) {
@@ -236,23 +304,35 @@ function filterCourseDropdown(kind, query) {
     `);
   }
 
-  if (rawQ.length >= 2) {
-    parts.push(`
-      <div class="course-option hn-custom-text-option" onclick="addHaveNeedCustomTextChip('${kind}', '${encodeJsAttr(rawQ)}')">
-        <div class="course-option-top">
-          <span>+ Add custom text: <strong>"${escapeHtml(rawQ)}"</strong></span>
-          <span class="hn-opt-tag">Free Text</span>
-        </div>
-      </div>
-    `);
+  if (customOptionHtml && matches.length > 4) {
+    parts.push(customOptionHtml);
   }
 
-  if (parts.length === 0) {
-    dropdown.innerHTML = `<div class="course-option" style="cursor:default; color:var(--text-secondary);">Type a course name, code, professor, or custom text...</div>`;
-  } else {
-    dropdown.innerHTML = parts.join("");
+  if (parts.length === 0 || (window.innerWidth <= 768 && parts.length === 1)) {
+    parts.push(`<div class="course-option" style="cursor:default; color:var(--text-secondary);">Type a course name, code, professor, or custom text...</div>`);
   }
+  dropdown.innerHTML = parts.join("");
   dropdown.classList.add("open");
+}
+
+function commitHaveNeedTypedInput(kind) {
+  const inp = document.getElementById(`${kind}CourseSearch`);
+  const val = (inp?.value || "").trim();
+  if (val.length < 2) return;
+
+  const compactCode = val.replace(/[\s-]+/g, "").toUpperCase();
+  const exactCodeMatches = (state.courses || []).filter(
+    (c) => String(c.course_code || "").toUpperCase() === compactCode
+  );
+  if (exactCodeMatches.length === 1) {
+    addHaveNeedCourseSection(kind, exactCodeMatches[0].id);
+    return;
+  }
+  if (exactCodeMatches.length > 1) {
+    addHaveNeedAnySectionCourse(kind, compactCode);
+    return;
+  }
+  addHaveNeedCustomTextChip(kind, val);
 }
 
 function handleHaveNeedInputKeydown(event, kind) {
@@ -260,7 +340,7 @@ function handleHaveNeedInputKeydown(event, kind) {
     const val = (event.target?.value || "").trim();
     if (val.length >= 2) {
       event.preventDefault();
-      addHaveNeedCustomTextChip(kind, val);
+      commitHaveNeedTypedInput(kind);
     }
   }
 }
@@ -354,6 +434,7 @@ function removeHaveNeedItemChip(kind, index) {
 function _clearHnPickerInput(kind) {
   const inp = document.getElementById(`${kind}CourseSearch`);
   if (inp) inp.value = "";
+  _syncHnInlineAddBtn(kind, "");
   document.getElementById(`${kind}CourseDropdown`)?.classList.remove("open");
 }
 
@@ -612,6 +693,18 @@ function renderHaveNeedAnonInviteHelper(isAnon) {
    Feed Loading, Filtering & Rich Multi-Item Card Rendering
    -------------------------------------------------------------------------- */
 
+function onHaveNeedFeedSearchInput(val) {
+  document.getElementById("hnFeedSearchClearBtn")?.classList.toggle("hidden", !String(val || "").trim());
+  debouncedLoadHaveNeedPosts();
+}
+
+function clearHaveNeedFeedSearch() {
+  const inp = document.getElementById("hnFeedSearch");
+  if (inp) inp.value = "";
+  document.getElementById("hnFeedSearchClearBtn")?.classList.add("hidden");
+  loadHaveNeedPosts();
+}
+
 function debouncedLoadHaveNeedPosts() {
   if (state._hnSearchDebounce) clearTimeout(state._hnSearchDebounce);
   state._hnSearchDebounce = setTimeout(() => {
@@ -622,7 +715,11 @@ function debouncedLoadHaveNeedPosts() {
 function setHaveNeedCategoryFilter(catKey) {
   state.hnCategoryFilter = catKey || "all";
   document.querySelectorAll(".hn-category-chips-row [data-hn-cat]").forEach((btn) => {
-    btn.classList.toggle("active", btn.getAttribute("data-hn-cat") === state.hnCategoryFilter);
+    const isActive = btn.getAttribute("data-hn-cat") === state.hnCategoryFilter;
+    btn.classList.toggle("active", isActive);
+    if (isActive && window.innerWidth <= 768) {
+      btn.scrollIntoView({ behavior: "smooth", block: "nearest", inline: "center" });
+    }
   });
   loadHaveNeedPosts();
 }
@@ -786,6 +883,46 @@ async function copyHaveNeedForTelegram(postId) {
   }
 }
 
+function _clientOfferedSatisfiesNeed(offeredItems, needItems, needCrit) {
+  if (!Array.isArray(offeredItems) || !offeredItems.length || needCrit?.is_giveaway) return false;
+  for (const off of offeredItems) {
+    const offCid = Number(off.course_id || 0);
+    const offCode = String(off.course_code || "").replace(/\s+/g, "").toUpperCase();
+    const offInst = String(off.instructor || "").toLowerCase();
+    for (const nd of needItems || []) {
+      if (nd.kind === "section" && offCid && Number(nd.course_id) === offCid) return true;
+      if (nd.kind === "course_any" && offCode && String(nd.course_code || "").replace(/\s+/g, "").toUpperCase() === offCode) {
+        const reqInst = String(nd.instructor || "").trim().toLowerCase();
+        if (!reqInst || offInst.includes(reqInst)) return true;
+      }
+    }
+  }
+  return false;
+}
+
+function _getClientMatchBannerLabel(cardPost, myPosts) {
+  if (cardPost.is_owner || !myPosts.length) return "";
+  const cHave = cardPost.have_items || [];
+  const cNeed = cardPost.need_items || [];
+  const cCrit = cardPost.need_criteria || {};
+
+  for (const mine of myPosts) {
+    const mHave = mine.have_items || [];
+    const mNeed = mine.need_items || [];
+    const mCrit = mine.need_criteria || {};
+
+    if (cCrit.is_giveaway && _clientOfferedSatisfiesNeed(cHave, mNeed, mCrit)) {
+      return "🎁 Free Drop Matches a Course You Need!";
+    }
+    const theyHaveWhatINeed = _clientOfferedSatisfiesNeed(cHave, mNeed, mCrit);
+    const iHaveWhatTheyNeed = _clientOfferedSatisfiesNeed(mHave, cNeed, cCrit);
+    if (theyHaveWhatINeed && (iHaveWhatTheyNeed || cCrit.open_to_suggestions)) {
+      return "✨ Direct Match for Your Swap Listing";
+    }
+  }
+  return "";
+}
+
 function renderHaveNeedPosts() {
   const container = document.getElementById("haveNeedList");
   if (!container) return;
@@ -795,7 +932,7 @@ function renderHaveNeedPosts() {
     container.innerHTML = `
       <div class="glass-card" style="text-align:center; padding:34px 20px; color:var(--text-secondary);">
         <div style="font-size:15px; font-weight:700; color:var(--text-white); margin-bottom:6px;">No matching course listings yet</div>
-        <div style="font-size:13px;">Post a multi-course swap, GenEd request, or giveaway on the left — or via <b>@aua_anonymous_bot</b> (<code>/swap</code>).</div>
+        <div style="font-size:13px;">Tap <b>+ Post a Swap or Giveaway</b> above — or post via <b>@aua_anonymous_bot</b> (<code>/swap</code>).</div>
       </div>
     `;
     return;
@@ -816,6 +953,11 @@ function renderHaveNeedPosts() {
         : p.have_course
         ? [{ kind: "section", course_id: p.have_course.id, course_code: p.have_course.course_code, section: p.have_course.section, title: p.have_course.course_title, instructor: p.have_course.instructor, schedule_times: p.have_course.schedule_times }]
         : [];
+
+      const matchBannerLabel = _getClientMatchBannerLabel(p, myPosts);
+      const matchBannerHtml = matchBannerLabel
+        ? `<div class="hn-direct-match-banner">${escapeHtml(matchBannerLabel)}</div>`
+        : "";
 
       const authorAvatarHtml = isAnon
         ? `<span class="user-avatar-circle user-avatar-md anon-mask-avatar" title="Anonymous Student"><span class="user-avatar-fallback">🎭</span></span>`
@@ -862,22 +1004,22 @@ function renderHaveNeedPosts() {
       const needRowsHtml = _renderHnNeedBoxContent(p);
 
       return `
-        <div class="glass-card${p.is_giveaway ? " hn-card-giveaway" : ""}" id="hn-post-${p.id}" data-hn-post-id="${p.id}">
-          <div class="hn-card-header">
-            <div class="hn-card-author">
-              ${authorAvatarHtml}
-              <div class="hn-card-author-meta">
-                ${authorTitleHtml}
-                <div class="hn-card-author-sub">
-                  <span title="${escapeHtml(formatDateTime(p.created_at))}">${escapeHtml(_formatRelativeAge(p.created_at))}</span>
-                  ${subBadges}
-                </div>
+        <div class="glass-card hn-v2-card${p.is_giveaway ? " hn-card-giveaway" : ""}${matchBannerLabel ? " hn-card-matched" : ""}" id="hn-post-${p.id}" data-hn-post-id="${p.id}">
+          ${matchBannerHtml}
+          <div class="hn-card-author">
+            ${authorAvatarHtml}
+            <div class="hn-card-author-meta">
+              ${authorTitleHtml}
+              <div class="hn-card-author-sub">
+                <span title="${escapeHtml(formatDateTime(p.created_at))}">${escapeHtml(_formatRelativeAge(p.created_at))}</span>
+                ${subBadges}
               </div>
             </div>
-            <div class="hn-card-actions">
-              ${formatContactLink(p.contact_dm)}
-              ${ownerControls}
-            </div>
+          </div>
+
+          <div class="hn-card-actions">
+            ${formatContactLink(p.contact_dm)}
+            ${ownerControls}
           </div>
 
           <div class="hn-exchange-row">
@@ -886,7 +1028,7 @@ function renderHaveNeedPosts() {
               <div class="hn-v2-items-stack">${haveRowsHtml}</div>
             </div>
 
-            <div class="hn-swap-arrow">${p.is_giveaway ? "🎁" : "⇄"}</div>
+            <div class="hn-swap-arrow${p.is_giveaway ? " hn-swap-arrow-gift" : ""}">${p.is_giveaway ? "🎁" : "⇄"}</div>
 
             <div class="hn-course-box need-box">
               <div class="hn-badge-label">${p.is_giveaway ? "🎁 GIVEAWAY" : "📗 NEED"}</div>
@@ -1008,8 +1150,20 @@ async function submitHaveNeedForm(e) {
       showToast(`🎉 Matched with ${resData.matches_count} student listing(s)!`);
       if (state.user) loadNotifications();
     }
+    const savedId = resData?.post?.id;
     resetHaveNeedForm();
-    loadHaveNeedPosts();
+    if (window.innerWidth <= 980 && typeof closeMobileFormPanel === "function") {
+      closeMobileFormPanel("hnFormPanel", "hnMobileFormToggleBtn", "+ Post a Swap or Giveaway");
+    }
+    await loadHaveNeedPosts();
+    if (savedId) {
+      const cardEl = document.getElementById(`hn-post-${savedId}`);
+      if (cardEl) {
+        cardEl.classList.add("hn-card-highlighted");
+        cardEl.scrollIntoView({ behavior: "smooth", block: "center" });
+        setTimeout(() => cardEl.classList.remove("hn-card-highlighted"), 2600);
+      }
+    }
   } catch (err) {
     showToast(err.message || "Failed to publish listing.", true);
   } finally {
@@ -1065,7 +1219,12 @@ function startEditHaveNeed(postId) {
 
   renderHaveNeedAnonInviteHelper(isAnon);
   renderHaveNeedBuilderState();
-  window.scrollTo({ top: 0, behavior: "smooth" });
+  const formPanel = document.getElementById("hnFormPanel");
+  if (formPanel) {
+    setTimeout(() => formPanel.scrollIntoView({ behavior: "smooth", block: "start" }), 40);
+  } else {
+    window.scrollTo({ top: 0, behavior: "smooth" });
+  }
 }
 
 function resetHaveNeedForm() {
