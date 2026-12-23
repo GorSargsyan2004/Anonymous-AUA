@@ -208,12 +208,19 @@ body {
 .app-shell {
   position: relative;
   z-index: 1;
+  width: 100%;
   max-width: 1440px;
+  min-width: 0;
   margin: 0 auto;
   padding: 18px 20px 64px;
   display: flex;
   flex-direction: column;
   gap: 24px;
+}
+
+.app-shell > * {
+  min-width: 0;
+  max-width: 100%;
 }
 
 button,
@@ -1371,6 +1378,9 @@ a,
 /* Views */
 .view-section {
   display: none;
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
   animation: fadeInView 0.25s ease;
 }
 
@@ -1395,14 +1405,21 @@ a,
    ========================================================================== */
 .hn-layout {
   display: grid;
-  grid-template-columns: 390px 1fr;
+  grid-template-columns: 390px minmax(0, 1fr);
   gap: 22px;
   align-items: start;
+  width: 100%;
+  max-width: 100%;
+}
+
+.hn-layout > * {
+  min-width: 0;
+  max-width: 100%;
 }
 
 @media (max-width: 980px) {
   .hn-layout {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
   }
 }
 
@@ -1497,15 +1514,16 @@ a,
 
 .hn-exchange-row {
   display: grid;
-  grid-template-columns: 1fr auto 1fr;
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
   gap: 14px;
   align-items: center;
   margin: 12px 0;
+  min-width: 0;
 }
 
 @media (max-width: 680px) {
   .hn-exchange-row {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
   }
 }
 
@@ -1514,6 +1532,9 @@ a,
   border-radius: var(--radius-sm);
   background: rgba(7, 12, 24, 0.78);
   border: 1px solid rgba(var(--accent-rgb), 0.2);
+  min-width: 0;
+  max-width: 100%;
+  overflow-wrap: anywhere;
 }
 
 .hn-course-box.have-box {
@@ -7462,6 +7483,12 @@ a,
   text-overflow: ellipsis;
 }
 
+.hn-card-author-title > * {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
 .hn-card-author-sub {
   display: flex;
   align-items: center;
@@ -12839,12 +12866,24 @@ html[data-theme="christmas"] .home-ai-card {
 }
 
 /* Upgraded Right-Side Filter Bar & Cards */
+#view-have-need,
+.hn-v2-form-panel,
+.hn-v2-filter-bar,
+.hn-cards-grid,
+.hn-v2-card {
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
+  box-sizing: border-box;
+}
+
 .hn-v2-filter-bar {
   padding: 14px 16px;
   margin-bottom: 16px;
   display: flex;
   flex-direction: column;
   gap: 11px;
+  overflow: hidden;
 }
 
 .hn-filter-top-row {
@@ -13121,6 +13160,25 @@ html[data-theme="christmas"] .home-ai-card {
   align-items: center;
 }
 
+.hn-v2-card > * {
+  min-width: 0;
+  max-width: 100%;
+}
+
+.hn-filter-top-row,
+.hn-v2-items-stack,
+.hn-v2-item-row {
+  min-width: 0;
+  max-width: 100%;
+}
+
+.hn-contact-btn,
+.hn-contact-pill {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
 .hn-v2-card.hn-card-matched {
   border-color: rgba(52, 211, 153, 0.55);
   box-shadow: 0 8px 28px rgba(16, 185, 129, 0.12);
@@ -13155,12 +13213,18 @@ html[data-theme="christmas"] .home-ai-card {
     display: flex;
     align-items: stretch;
     gap: 8px;
+    width: 100%;
+    max-width: 100%;
+    min-width: 0;
   }
 
   .hn-mobile-cta-bar .mobile-form-toggle-btn {
-    flex: 1 1 auto;
+    flex: 1 1 0;
+    min-width: 0;
     width: auto;
     min-height: 44px;
+    padding: 10px 12px;
+    font-size: 13.5px;
   }
 
   .hn-mobile-paste-btn {
@@ -13243,14 +13307,15 @@ html[data-theme="christmas"] .home-ai-card {
   }
 
   .hn-category-chips-row {
+    width: 100%;
+    max-width: 100%;
+    min-width: 0;
     flex-wrap: nowrap;
     overflow-x: auto;
     -webkit-overflow-scrolling: touch;
     scrollbar-width: none;
     padding-bottom: 2px;
-    margin: 0 -2px;
-    padding-left: 2px;
-    padding-right: 2px;
+    margin: 0;
   }
 
   .hn-category-chips-row::-webkit-scrollbar {
@@ -13310,8 +13375,10 @@ html[data-theme="christmas"] .home-ai-card {
 
   .hn-v2-card > .hn-exchange-row {
     order: 2;
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
     gap: 0;
+    width: 100%;
+    min-width: 0;
   }
 
   .hn-v2-card > .hn-exchange-row .hn-swap-arrow {
