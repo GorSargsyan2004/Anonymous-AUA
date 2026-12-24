@@ -4758,10 +4758,10 @@ async function loadTelegramGroups(page = 1) {
                 Join Group
               </a>
               <button type="button" class="btn-glass group-icon-btn" onclick="copyGroupInviteLink('${encodeJsAttr(g.invite_link)}', '${encodeJsAttr(g.name)}')" title="Copy invite link" aria-label="Copy invite link">⧉</button>
-              ${g.is_owner
+              ${(g.is_owner || g.can_edit)
             ? `
-                <button type="button" class="btn-glass group-action-btn" onclick="startEditGroup(${g.id})" title="Edit Group">Edit</button>
-                <button type="button" class="btn-danger-glass group-action-btn" onclick="deleteGroup(${g.id})" title="Delete Group">Del</button>
+                <button type="button" class="btn-glass group-action-btn" onclick="startEditGroup(${g.id})" title="${g.is_owner ? "Edit Group" : "Admin Edit Group"}">Edit</button>
+                <button type="button" class="btn-danger-glass group-action-btn" onclick="deleteGroup(${g.id})" title="${g.is_owner ? "Delete Group" : "Admin Delete Group"}">Del</button>
               `
             : g.can_delete
             ? `

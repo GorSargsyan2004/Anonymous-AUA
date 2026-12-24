@@ -1074,11 +1074,13 @@ def serialize_group(
         (current_user_id and g.web_user_id == current_user_id and not is_deleted) or is_guest_owner
     )
     can_delete = bool(is_owner or is_admin)
+    can_edit = bool(is_owner or is_admin)
     is_anon = bool(getattr(g, "is_anonymous", False)) or g.web_user_id is None
     return {
         "id": g.id,
         "web_user_id": (g.web_user_id if is_owner else None) if is_anon else g.web_user_id,
         "is_owner": is_owner,
+        "can_edit": can_edit,
         "can_delete": can_delete,
         "is_anonymous": is_anon,
         "name": g.name,

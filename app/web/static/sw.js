@@ -1,9 +1,9 @@
 /* AUA Hub Service Worker (PWA Support & Offline Shell Cache) */
-const CACHE_NAME = "aua-hub-shell-v83";
+const CACHE_NAME = "aua-hub-shell-v84";
 const SHELL_ASSETS = [
   "/",
   "/static/styles.css?v=20261224_2",
-  "/static/app.js?v=20261224_6",
+  "/static/app.js?v=20261224_7",
   "/static/scheduler_themes.js?v=20261224_1",
   "/static/gened_tracker.js?v=20261223_2",
   "/static/have_need_v2.js?v=20261223_10",
