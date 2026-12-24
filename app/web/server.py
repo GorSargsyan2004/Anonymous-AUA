@@ -3968,6 +3968,74 @@ async def api_list_groups(request: web.Request) -> web.Response:
     )
 
 
+@routes.post("/api/groups/upload-photo")
+async def api_upload_group_photo(request: web.Request) -> web.Response:
+    """Safe, image-only group avatar uploader (supports both signed-in users & guests).
+
+    Re-encodes via Pillow to <=512x512 WebP, stripping EXIF/GPS metadata and rejecting non-images.
+    """
+    import io
+    from PIL import Image, ImageOps
+
+    user = await get_current_web_user(request)
+    client_ip = get_client_ip(request)
+    if user:
+        allowed, retry = check_rate_limit("group_photo_upload", str(user.id), max_calls=12, window_sec=60)
+    else:
+        allowed, retry = check_rate_limit("group_photo_guest_upload", f"ip_{client_ip}", max_calls=6, window_sec=3600)
+    if not allowed:
+        return web.json_response({"error": f"Photo upload limit reached. Please wait {retry}s."}, status=429)
+
+    try:
+        reader = await request.multipart()
+        field = await reader.next()
+    except Exception:
+        return web.json_response({"error": "Invalid multipart upload request."}, status=400)
+
+    if field is None or field.name != "file":
+        return web.json_response({"error": "No image file provided."}, status=400)
+
+    max_bytes = 2 * 1024 * 1024  # 2 MB strict cap for group avatars
+    chunks = bytearray()
+    while True:
+        chunk = await field.read_chunk(65536)
+        if not chunk:
+            break
+        chunks.extend(chunk)
+        if len(chunks) > max_bytes:
+            return web.json_response({"error": "Group photo must be 2 MB or smaller."}, status=413)
+
+    if not chunks:
+        return web.json_response({"error": "Uploaded image is empty."}, status=400)
+
+    def _sanitize_group_avatar(raw: bytes) -> bytes:
+        Image.MAX_IMAGE_PIXELS = 25_000_000
+        with Image.open(io.BytesIO(raw)) as img:
+            img.verify()
+        with Image.open(io.BytesIO(raw)) as img:
+            img = ImageOps.exif_transpose(img)
+            if img.mode not in ("RGB", "RGBA"):
+                img = img.convert("RGBA" if "A" in img.getbands() else "RGB")
+            img.thumbnail((512, 512), Image.Resampling.LANCZOS)
+            out = io.BytesIO()
+            img.save(out, format="WEBP", quality=84, method=4)
+            return out.getvalue()
+
+    try:
+        clean_webp = await asyncio.to_thread(_sanitize_group_avatar, bytes(chunks))
+    except Exception:
+        return web.json_response(
+            {"error": "Invalid or unsupported image file. Please upload a PNG, JPG, or WEBP photo."},
+            status=400,
+        )
+
+    safe_name = f"grp_{int(time.time())}_{secrets.token_hex(8)}.webp"
+    dest_path = UPLOADS_DIR / safe_name
+    dest_path.write_bytes(clean_webp)
+
+    return web.json_response({"ok": True, "url": f"/uploads/{safe_name}", "media_type": "image"})
+
+
 @routes.post("/api/groups")
 async def api_create_group(request: web.Request) -> web.Response:
     from app.services.have_need_engine import hash_guest_manage_token
@@ -4000,7 +4068,7 @@ async def api_create_group(request: web.Request) -> web.Response:
     name = (data.get("name") or "").strip()
     invite_link = (data.get("invite_link") or "").strip()
     description = (data.get("description") or "").strip()
-    image_url = (data.get("image_url") or "").strip() if user else ""
+    image_url = (data.get("image_url") or "").strip()
     is_anonymous = bool(data.get("is_anonymous", False)) if user else True
 
     if len(name) < 2 or len(name) > 120:
@@ -4091,7 +4159,7 @@ async def api_update_group(request: web.Request) -> web.Response:
     name = (data.get("name") or "").strip()
     invite_link = (data.get("invite_link") or "").strip()
     description = (data.get("description") or "").strip()
-    image_url = (data.get("image_url") or "").strip() if user else None
+    image_url = (data.get("image_url") or "").strip() if "image_url" in data else None
     is_anonymous = bool(data.get("is_anonymous", False)) if user else None
 
     if len(name) < 2 or len(name) > 120:

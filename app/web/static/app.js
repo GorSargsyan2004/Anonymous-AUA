@@ -4701,8 +4701,8 @@ function _syncGroupModalGuestUI(isEditing = false) {
     anonRow.style.display = isGuest ? "none" : "";
   }
   const uploadHint = document.getElementById("groupUploadedPreview");
-  if (uploadHint && isGuest) {
-    uploadHint.textContent = "No sign-in needed (sign in to add a photo)";
+  if (uploadHint && isGuest && !document.getElementById("groupImageUrlInput")?.value) {
+    uploadHint.textContent = "Optional: click icon to add group photo (up to 2 MB)";
   }
   const turnstileWrap = document.getElementById("groupGuestTurnstileWrap");
   if (turnstileWrap) {
@@ -4834,9 +4834,9 @@ function appendGroupQuickTag(tagText) {
 async function handleGroupImageUpload(inputEl) {
   const file = inputEl.files?.[0];
   if (!file) return;
-  if (!state.user) {
+  if (file.size > 2 * 1024 * 1024) {
     inputEl.value = "";
-    showToast("Sign in to upload a group photo, or post without a photo.", true);
+    showToast("Group photo must be 2 MB or smaller.", true);
     return;
   }
   const preview = document.getElementById("groupUploadedPreview");
@@ -4848,7 +4848,7 @@ async function handleGroupImageUpload(inputEl) {
   try {
     const fd = new FormData();
     fd.append("file", file);
-    const res = await apiFetch("/api/upload", { method: "POST", body: fd });
+    const res = await apiFetch("/api/groups/upload-photo", { method: "POST", body: fd });
     document.getElementById("groupImageUrlInput").value = res.url;
     if (previewImg) {
       previewImg.src = res.url;
@@ -4871,7 +4871,7 @@ async function submitNewGroup(e) {
   const name = document.getElementById("groupNameInput").value.trim();
   const invite_link = document.getElementById("groupLinkInput").value.trim();
   const description = document.getElementById("groupDescInput").value.trim();
-  const image_url = state.user ? document.getElementById("groupImageUrlInput").value.trim() : "";
+  const image_url = document.getElementById("groupImageUrlInput").value.trim();
   const is_anonymous = state.user ? Boolean(document.getElementById("groupAnonymousCheckbox")?.checked) : true;
   const editingId = state.editingGroupId;
 
