@@ -109,6 +109,7 @@ from app.database.web_crud import (
     get_public_anonymous_group_category_counts,
     list_public_anonymous_group_chats,
     list_spam_chat_messages_for_user,
+    list_telegram_group_semester_options,
     list_telegram_groups,
     list_user_courses,
     list_user_notifications,
@@ -1084,6 +1085,7 @@ def serialize_group(
         "description": g.description or "",
         "invite_link": g.invite_link,
         "image_url": g.image_url or "",
+        "semester_label": getattr(g, "semester_label", None) or "",
         "author_id": None if is_anon else (u.id if u else g.web_user_id),
         "author_name": "Anonymous Student" if is_anon else ("Deleted Account" if is_deleted else (u.name if u else "AUA Student")),
         "author_avatar": "" if is_anon else ("/static/bot-logo.svg" if is_deleted else ((u.avatar_url or "") if u else "")),
@@ -3938,19 +3940,22 @@ async def api_list_groups(request: web.Request) -> web.Response:
     is_admin = bool(user and is_web_admin(user))
     guest_hashes = _extract_guest_group_token_hashes(request)
     q = (request.query.get("q") or "").strip()
+    sem_filter = (request.query.get("semester") or "").strip()
     try:
         page = max(1, int(request.query.get("page", "1")))
-        per_page = min(36, max(4, int(request.query.get("per_page", "9"))))
+        per_page = min(36, max(4, int(request.query.get("per_page", "16"))))
     except ValueError:
-        page, per_page = 1, 9
+        page, per_page = 1, 16
 
     async with get_db_session() as session:
         groups, total, total_pages = await list_telegram_groups(
             session=session,
             search_query=q,
+            semester_filter=sem_filter,
             page=page,
             per_page=per_page,
         )
+        available_semesters = await list_telegram_group_semester_options(session)
         current_uid = user.id if user else None
         serialized = [
             serialize_group(g, current_user_id=current_uid, is_admin=is_admin, guest_token_hashes=guest_hashes)
@@ -3960,7 +3965,8 @@ async def api_list_groups(request: web.Request) -> web.Response:
     return web.json_response(
         {
             "groups": serialized,
-            "page": page,
+            "available_semesters": available_semesters,
+            "page": min(page, total_pages),
             "per_page": per_page,
             "total": total,
             "total_pages": total_pages,
@@ -4069,6 +4075,7 @@ async def api_create_group(request: web.Request) -> web.Response:
     invite_link = (data.get("invite_link") or "").strip()
     description = (data.get("description") or "").strip()
     image_url = (data.get("image_url") or "").strip()
+    semester_label = (data.get("semester_label") or "").strip()[:64]
     is_anonymous = bool(data.get("is_anonymous", False)) if user else True
 
     if len(name) < 2 or len(name) > 120:
@@ -4100,6 +4107,14 @@ async def api_create_group(request: web.Request) -> web.Response:
         token_hash = hash_guest_manage_token(raw_manage_token)
 
     async with get_db_session() as session:
+        valid_sems = await list_telegram_group_semester_options(session)
+        resolved_sem: Optional[str] = None
+        if semester_label:
+            sem_map = {s.lower(): s for s in valid_sems}
+            resolved_sem = sem_map.get(semester_label.lower())
+            if not resolved_sem:
+                return web.json_response({"error": "Invalid semester selected."}, status=400)
+
         group = await create_telegram_group(
             session=session,
             web_user_id=user.id if user else None,
@@ -4107,6 +4122,7 @@ async def api_create_group(request: web.Request) -> web.Response:
             invite_link=invite_link,
             description=description,
             image_url=image_url or None,
+            semester_label=resolved_sem,
             is_anonymous=is_anonymous,
             guest_token_hash=token_hash,
         )
@@ -4160,6 +4176,8 @@ async def api_update_group(request: web.Request) -> web.Response:
     invite_link = (data.get("invite_link") or "").strip()
     description = (data.get("description") or "").strip()
     image_url = (data.get("image_url") or "").strip() if "image_url" in data else None
+    update_semester = "semester_label" in data
+    semester_label = (data.get("semester_label") or "").strip()[:64] if update_semester else ""
     is_anonymous = bool(data.get("is_anonymous", False)) if user else None
 
     if len(name) < 2 or len(name) > 120:
@@ -4185,6 +4203,14 @@ async def api_update_group(request: web.Request) -> web.Response:
         return web.json_response({"error": link_err}, status=400)
 
     async with get_db_session() as session:
+        resolved_sem: Optional[str] = None
+        if update_semester and semester_label:
+            valid_sems = await list_telegram_group_semester_options(session)
+            sem_map = {s.lower(): s for s in valid_sems}
+            resolved_sem = sem_map.get(semester_label.lower())
+            if not resolved_sem:
+                return web.json_response({"error": "Invalid semester selected."}, status=400)
+
         group = await update_telegram_group(
             session=session,
             group_id=group_id,
@@ -4193,6 +4219,8 @@ async def api_update_group(request: web.Request) -> web.Response:
             invite_link=invite_link,
             description=description,
             image_url=image_url,
+            semester_label=resolved_sem,
+            update_semester=update_semester,
             is_anonymous=is_anonymous,
             manage_token=manage_token,
             is_admin=is_admin,

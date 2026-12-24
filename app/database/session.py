@@ -680,6 +680,16 @@ async def init_db() -> None:
                 "CREATE INDEX IF NOT EXISTS ix_telegram_groups_guest_token_hash ON telegram_groups (guest_token_hash);"
             )
         )
+        await conn.execute(
+            text(
+                "ALTER TABLE telegram_groups ADD COLUMN IF NOT EXISTS semester_label VARCHAR(64);"
+            )
+        )
+        await conn.execute(
+            text(
+                "CREATE INDEX IF NOT EXISTS ix_telegram_groups_semester_label ON telegram_groups (semester_label);"
+            )
+        )
 
 
 

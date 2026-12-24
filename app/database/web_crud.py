@@ -1913,16 +1913,19 @@ async def create_telegram_group(
     invite_link: str,
     description: Optional[str] = None,
     image_url: Optional[str] = None,
+    semester_label: Optional[str] = None,
     is_anonymous: bool = False,
     guest_token_hash: Optional[str] = None,
 ) -> TelegramGroup:
     """Create a new Telegram group listing."""
+    clean_sem = semester_label.strip()[:64] if (semester_label and semester_label.strip()) else None
     group = TelegramGroup(
         web_user_id=web_user_id,
         name=name.strip()[:128],
         invite_link=invite_link.strip()[:256],
         description=description.strip()[:600] if description else None,
         image_url=image_url.strip()[:512] if image_url else None,
+        semester_label=clean_sem,
         is_anonymous=bool(is_anonymous),
         guest_token_hash=guest_token_hash,
     )
@@ -1936,13 +1939,34 @@ async def create_telegram_group(
     return (await session.execute(stmt)).scalar_one()
 
 
+async def list_telegram_group_semester_options(session: AsyncSession) -> List[str]:
+    """Return ordered list of selectable semesters from Jenzabar courses + any existing group labels."""
+    course_sems = await list_available_course_semesters(session)
+    existing_stmt = (
+        select(TelegramGroup.semester_label)
+        .where(TelegramGroup.semester_label.is_not(None), TelegramGroup.semester_label != "")
+        .group_by(TelegramGroup.semester_label)
+        .order_by(func.max(TelegramGroup.created_at).desc())
+    )
+    existing_sems = [r for r in (await session.execute(existing_stmt)).scalars().all() if r]
+    out: List[str] = []
+    seen = set()
+    for s in course_sems + existing_sems:
+        key = s.strip()
+        if key and key.lower() not in seen:
+            seen.add(key.lower())
+            out.append(key)
+    return out
+
+
 async def list_telegram_groups(
     session: AsyncSession,
     search_query: str = "",
+    semester_filter: str = "",
     page: int = 1,
-    per_page: int = 12,
+    per_page: int = 16,
 ) -> Tuple[List[TelegramGroup], int, int]:
-    """List Telegram groups with optional name search and pagination."""
+    """List Telegram groups with optional search, semester filter, and pagination."""
     page = max(1, page)
     conditions = []
     if search_query and search_query.strip():
@@ -1951,14 +1975,24 @@ async def list_telegram_groups(
             or_(
                 TelegramGroup.name.ilike(q),
                 TelegramGroup.description.ilike(q),
+                TelegramGroup.semester_label.ilike(q),
             )
         )
+    sem_f = (semester_filter or "").strip()
+    if sem_f == "__none__":
+        conditions.append(
+            or_(TelegramGroup.semester_label.is_(None), TelegramGroup.semester_label == "")
+        )
+    elif sem_f:
+        conditions.append(TelegramGroup.semester_label == sem_f)
 
     count_stmt = select(func.count(TelegramGroup.id))
     if conditions:
         count_stmt = count_stmt.where(*conditions)
     total = int((await session.execute(count_stmt)).scalar_one() or 0)
     total_pages = max(1, (total + per_page - 1) // per_page)
+    if page > total_pages:
+        page = total_pages
 
     stmt = select(TelegramGroup).options(selectinload(TelegramGroup.web_user))
     if conditions:
@@ -2063,6 +2097,8 @@ async def update_telegram_group(
     invite_link: str,
     description: Optional[str] = None,
     image_url: Optional[str] = None,
+    semester_label: Optional[str] = None,
+    update_semester: bool = False,
     is_anonymous: Optional[bool] = None,
     manage_token: Optional[str] = None,
     is_admin: bool = False,
@@ -2082,6 +2118,8 @@ async def update_telegram_group(
     group.description = description.strip()[:600] if (description and description.strip()) else None
     if image_url is not None:
         group.image_url = image_url.strip()[:512] if image_url.strip() else None
+    if update_semester:
+        group.semester_label = semester_label.strip()[:64] if (semester_label and semester_label.strip()) else None
     if is_anonymous is not None and group.web_user_id is not None:
         group.is_anonymous = bool(is_anonymous)
 

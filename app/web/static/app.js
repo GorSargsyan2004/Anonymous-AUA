@@ -4569,28 +4569,125 @@ function _getAllGuestGroupTokensCsv() {
   return vals.slice(0, 30).join(",");
 }
 
+const GROUPS_PER_PAGE = 16;
+
+function onGroupSearchInput(val) {
+  document.getElementById("groupSearchClearBtn")?.classList.toggle("hidden", !String(val || "").trim());
+  if (state._groupsSearchDebounce) clearTimeout(state._groupsSearchDebounce);
+  state._groupsSearchDebounce = setTimeout(() => {
+    loadTelegramGroups(1);
+  }, 180);
+}
+
+function clearGroupSearch() {
+  const inp = document.getElementById("groupSearchInput");
+  if (inp) inp.value = "";
+  document.getElementById("groupSearchClearBtn")?.classList.add("hidden");
+  loadTelegramGroups(1);
+}
+
+function setGroupSemesterFilter(semVal) {
+  state.groupsSemesterFilter = semVal || "";
+  renderGroupSemesterFilterBar();
+  loadTelegramGroups(1);
+}
+
+function renderGroupSemesterFilterBar() {
+  const bar = document.getElementById("groupSemesterFilterBar");
+  if (!bar) return;
+  const sems = Array.isArray(state.groupAvailableSemesters) ? state.groupAvailableSemesters : [];
+  const active = state.groupsSemesterFilter || "";
+  const pills = [
+    `<button type="button" class="sched-filter-chip${active === "" ? " active" : ""}" onclick="setGroupSemesterFilter('')">All Groups</button>`,
+    ...sems.map(
+      (s) =>
+        `<button type="button" class="sched-filter-chip${active === s ? " active" : ""}" onclick="setGroupSemesterFilter('${encodeJsAttr(s)}')">${escapeHtml(s)}</button>`
+    ),
+    `<button type="button" class="sched-filter-chip${active === "__none__" ? " active" : ""}" onclick="setGroupSemesterFilter('__none__')">General</button>`,
+  ];
+  bar.innerHTML = pills.join("");
+}
+
+function populateGroupSemesterSelect(selectedVal = "") {
+  const sel = document.getElementById("groupSemesterSelect");
+  if (!sel) return;
+  const sems = Array.isArray(state.groupAvailableSemesters) ? state.groupAvailableSemesters.slice() : [];
+  if (selectedVal && !sems.includes(selectedVal)) {
+    sems.push(selectedVal);
+  }
+  const opts = [`<option value="">No specific semester (General)</option>`].concat(
+    sems.map(
+      (s) =>
+        `<option value="${escapeHtml(s)}"${s === selectedVal ? " selected" : ""}>${escapeHtml(s)}</option>`
+    )
+  );
+  sel.innerHTML = opts.join("");
+  sel.value = selectedVal || "";
+}
+
+async function copyGroupInviteLink(inviteLink, groupName) {
+  if (!inviteLink) return;
+  try {
+    if (typeof _writeClipboardText === "function") {
+      const ok = await _writeClipboardText(inviteLink);
+      if (ok) {
+        showToast(`Copied invite link for "${groupName}"`);
+        return;
+      }
+    }
+    await navigator.clipboard.writeText(inviteLink);
+    showToast(`Copied invite link for "${groupName}"`);
+  } catch (_) {
+    showToast("Could not copy link.", true);
+  }
+}
+
 async function loadTelegramGroups(page = 1) {
   state.groupsPage = page;
   const q = (document.getElementById("groupSearchInput")?.value || "").trim();
+  const semFilter = state.groupsSemesterFilter || "";
   const grid = document.getElementById("groupsGrid");
   const pag = document.getElementById("groupsPagination");
+  const summaryEl = document.getElementById("groupsCountSummary");
   if (!grid) return;
 
   const guestCsv = _getAllGuestGroupTokensCsv();
   const extraHeaders = guestCsv ? { "X-Guest-Group-Tokens": guestCsv } : {};
 
   try {
-    const data = await apiFetch(`/api/groups?q=${encodeURIComponent(q)}&page=${page}&per_page=9`, {
+    const params = new URLSearchParams();
+    if (q) params.set("q", q);
+    if (semFilter) params.set("semester", semFilter);
+    params.set("page", String(page));
+    params.set("per_page", String(GROUPS_PER_PAGE));
+
+    const data = await apiFetch(`/api/groups?${params.toString()}`, {
       headers: extraHeaders,
     });
+    if (Array.isArray(data.available_semesters)) {
+      state.groupAvailableSemesters = data.available_semesters;
+      renderGroupSemesterFilterBar();
+    }
+
     const groups = data.groups || [];
     state.groupsList = groups;
+    const total = Number(data.total || 0);
+    if (summaryEl) {
+      if (total === 0) {
+        summaryEl.textContent = "0 groups";
+      } else {
+        const startIdx = (Number(data.page || 1) - 1) * Number(data.per_page || GROUPS_PER_PAGE) + 1;
+        const endIdx = Math.min(total, startIdx + groups.length - 1);
+        summaryEl.textContent = `Showing ${startIdx}–${endIdx} of ${total} group${total === 1 ? "" : "s"}`;
+      }
+    }
+
     if (groups.length === 0) {
       grid.innerHTML = `
         <div class="glass-card" style="grid-column:1/-1; text-align:center; padding:42px 20px;">
           <h3 style="font-size:18px; font-weight:700;">No Telegram Groups Found</h3>
           <p style="color:var(--text-secondary); font-size:13.5px; margin-top:4px;">
-            Have a study group, major chat, or student club? Click <b>"Post Telegram Group"</b> to add it.
+            ${semFilter || q ? "Try clearing your search or switching semester filters — or post a new group!" : 'Have a study group, major chat, or student club? Click <b>"Post Telegram Group"</b> to add it.'}
           </p>
         </div>
       `;
@@ -4622,13 +4719,15 @@ async function loadTelegramGroups(page = 1) {
             })()
           : "";
         const postedDateHtml = postedDateStr
-          ? `<span style="opacity:0.75;" title="${escapeHtml(formatDateTime(g.created_at))}">&bull; ${escapeHtml(postedDateStr)}</span>`
+          ? `<span class="group-date-meta" title="${escapeHtml(formatDateTime(g.created_at))}">&bull; ${escapeHtml(postedDateStr)}</span>`
+          : "";
+        const semBadgeHtml = g.semester_label
+          ? `<span class="group-semester-pill">${escapeHtml(g.semester_label)}</span>`
           : "";
 
         const postedByHtml = isAnon
-          ? `<span>Posted anonymously${g.is_owner ? " (Your Group)" : ""}</span>${postedDateHtml}`
+          ? `<span>Anonymous${g.is_owner ? " (Yours)" : ""}</span>${postedDateHtml}`
           : `
-            <span>Posted by</span>
             ${renderAvatarCircleHtml(authorObj, "user-avatar-xs", true)}
             ${renderClickableUserNameHtml(authorObj, "group-author-name")}
             ${postedDateHtml}
@@ -4636,33 +4735,37 @@ async function loadTelegramGroups(page = 1) {
 
         return `
           <div class="glass-card group-card">
-            <div>
+            <div class="group-card-body">
               <div class="group-card-top">
                 ${imgHtml}
-                <div style="flex:1;">
-                  <h3 style="font-size:17px; font-weight:800; color:var(--text-white);">${escapeHtml(g.name)}</h3>
-                  <div style="font-size:12px; color:var(--text-secondary); margin-top:4px; display:flex; align-items:center; gap:6px; flex-wrap:wrap;">
+                <div class="group-card-head-text">
+                  <div class="group-card-title-row">
+                    <h3 class="group-card-title" title="${escapeHtml(g.name)}">${escapeHtml(g.name)}</h3>
+                  </div>
+                  ${semBadgeHtml ? `<div class="group-card-sem-row">${semBadgeHtml}</div>` : ""}
+                  <div class="group-card-meta-row">
                     ${postedByHtml}
                   </div>
                 </div>
               </div>
-              <p style="font-size:13.5px; color:var(--text-ice); margin-top:12px; line-height:1.5;">
+              <p class="group-card-desc">
                 ${escapeHtml(g.description || "AUA student Telegram community.")}
               </p>
             </div>
 
-            <div style="display:flex; align-items:center; justify-content:space-between; gap:8px; margin-top:6px;">
-              <a href="${escapeHtml(g.invite_link)}" target="_blank" rel="noopener noreferrer" class="btn-illuminated" style="flex:1;" onclick="trackWebEvent('join_group', '${encodeJsAttr(g.name)}')">
+            <div class="group-card-footer">
+              <a href="${escapeHtml(g.invite_link)}" target="_blank" rel="noopener noreferrer" class="btn-illuminated group-join-btn" onclick="trackWebEvent('join_group', '${encodeJsAttr(g.name)}')">
                 Join Group
               </a>
+              <button type="button" class="btn-glass group-icon-btn" onclick="copyGroupInviteLink('${encodeJsAttr(g.invite_link)}', '${encodeJsAttr(g.name)}')" title="Copy invite link" aria-label="Copy invite link">⧉</button>
               ${g.is_owner
             ? `
-                <button class="btn-glass" style="padding:8px 12px; font-size:12.5px;" onclick="startEditGroup(${g.id})" title="Edit Group">Edit</button>
-                <button class="btn-danger-glass" style="padding:8px 12px; font-size:12.5px;" onclick="deleteGroup(${g.id})" title="Delete Group">Delete</button>
+                <button type="button" class="btn-glass group-action-btn" onclick="startEditGroup(${g.id})" title="Edit Group">Edit</button>
+                <button type="button" class="btn-danger-glass group-action-btn" onclick="deleteGroup(${g.id})" title="Delete Group">Del</button>
               `
             : g.can_delete
             ? `
-                <button class="btn-danger-glass" style="padding:8px 12px; font-size:12.5px;" onclick="deleteGroup(${g.id})" title="Admin Delete Group">Delete</button>
+                <button type="button" class="btn-danger-glass group-action-btn" onclick="deleteGroup(${g.id})" title="Admin Delete Group">Del</button>
               `
             : ""
           }
@@ -4698,10 +4801,12 @@ function resetGroupModalFields() {
   const nameInput = document.getElementById("groupNameInput");
   const linkInput = document.getElementById("groupLinkInput");
   const descInput = document.getElementById("groupDescInput");
+  const semSelect = document.getElementById("groupSemesterSelect");
   const anonInput = document.getElementById("groupAnonymousCheckbox");
   if (nameInput) nameInput.value = "";
   if (linkInput) linkInput.value = "";
   if (descInput) descInput.value = "";
+  if (semSelect) semSelect.value = "";
   if (anonInput) anonInput.checked = false;
   clearGroupUploadedPhoto();
 }
@@ -4736,6 +4841,7 @@ function openGroupModal() {
     resetGroupModalFields();
   }
   setGroupModalMode(false);
+  populateGroupSemesterSelect("");
   updateGroupModalPreview();
   _syncGroupModalGuestUI(false);
 
@@ -4772,6 +4878,7 @@ function startEditGroup(groupId) {
   if (nameInput) nameInput.value = g.name || "";
   if (linkInput) linkInput.value = g.invite_link || "";
   if (descInput) descInput.value = g.description || "";
+  populateGroupSemesterSelect(g.semester_label || "");
   if (anonInput) anonInput.checked = Boolean(g.is_anonymous);
 
   if (g.image_url) {
@@ -4884,11 +4991,12 @@ async function submitNewGroup(e) {
   const name = document.getElementById("groupNameInput").value.trim();
   const invite_link = document.getElementById("groupLinkInput").value.trim();
   const description = document.getElementById("groupDescInput").value.trim();
+  const semester_label = (document.getElementById("groupSemesterSelect")?.value || "").trim();
   const image_url = document.getElementById("groupImageUrlInput").value.trim();
   const is_anonymous = state.user ? Boolean(document.getElementById("groupAnonymousCheckbox")?.checked) : true;
   const editingId = state.editingGroupId;
 
-  const payload = { name, invite_link, description, image_url, is_anonymous };
+  const payload = { name, invite_link, description, semester_label, image_url, is_anonymous };
   if (!state.user && !editingId) {
     const turnstileToken =
       typeof _requireClientTurnstileToken === "function"

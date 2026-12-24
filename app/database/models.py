@@ -866,6 +866,7 @@ class TelegramGroup(Base):
     description: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
     invite_link: Mapped[str] = mapped_column(String(256), nullable=False)
     image_url: Mapped[Optional[str]] = mapped_column(String(512), nullable=True)
+    semester_label: Mapped[Optional[str]] = mapped_column(String(64), nullable=True, index=True)
     is_anonymous: Mapped[bool] = mapped_column(
         Boolean, default=False, nullable=False, server_default=text("false")
     )

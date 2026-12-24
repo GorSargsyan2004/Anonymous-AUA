@@ -38,7 +38,7 @@
   <link rel="icon" type="image/png" sizes="32x32" href="/static/favicon-32x32.png?v=20261113_1" />
   <link rel="icon" type="image/png" sizes="192x192" href="/static/favicon-192x192.png?v=20261113_1" />
   <link rel="shortcut icon" href="/favicon.ico?v=20261113_1" />
-  <link rel="stylesheet" href="/static/styles.css?v=20261224_1" />
+  <link rel="stylesheet" href="/static/styles.css?v=20261224_2" />
 </head>
 
 <body>
@@ -1891,10 +1891,19 @@
         </button>
       </div>
 
-      <div class="glass-panel"
-        style="padding: 16px 20px; margin-bottom: 20px; display:flex; align-items:center; gap:14px;">
-        <input type="text" id="groupSearchInput" class="input-glass"
-          placeholder="Search Telegram groups by name or topic..." oninput="loadTelegramGroups(1)" />
+      <div class="glass-panel groups-filter-panel">
+        <div class="groups-filter-top">
+          <div class="hn-feed-search-wrap groups-search-wrap">
+            <input type="text" id="groupSearchInput" class="input-glass hn-feed-search-input"
+              placeholder="Search Telegram groups by course, name, topic, or semester..."
+              oninput="onGroupSearchInput(this.value)" />
+            <button type="button" id="groupSearchClearBtn" class="hn-search-clear-btn hidden"
+              onclick="clearGroupSearch()" aria-label="Clear search">&times;</button>
+          </div>
+          <span id="groupsCountSummary" class="groups-count-summary"></span>
+        </div>
+        <div id="groupSemesterFilterBar" class="groups-semester-filter-bar" role="group"
+          aria-label="Filter groups by semester"></div>
       </div>
 
       <div id="groupsGrid" class="groups-grid"></div>
@@ -2295,6 +2304,13 @@
           <label class="field-label" for="groupLinkInput">Telegram Invite Link</label>
           <input type="text" id="groupLinkInput" class="input-glass"
             placeholder="https://t.me/+AbCdEfGhIjK or https://t.me/groupname" required />
+        </div>
+
+        <div class="group-field-block">
+          <label class="field-label" for="groupSemesterSelect">Semester (Optional)</label>
+          <select id="groupSemesterSelect" class="select-glass">
+            <option value="">No specific semester (General)</option>
+          </select>
         </div>
 
         <div class="group-field-block">
@@ -2776,7 +2792,7 @@
     </div>
   </div>
 
-  <script src="/static/app.js?v=20261224_5"></script>
+  <script src="/static/app.js?v=20261224_6"></script>
   <script src="/static/scheduler_themes.js?v=20261224_1"></script>
   <script src="/static/gened_tracker.js?v=20261223_2"></script>
   <script src="/static/have_need_v2.js?v=20261223_10"></script>
