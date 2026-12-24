@@ -9114,8 +9114,19 @@ function renderFeedbacksList() {
   listEl.innerHTML = state.fbItems
     .map((fb) => {
       const encodedKey = encodeJsAttr(fb.target_key);
-      const ownerDeleteBtn = fb.is_owner
-        ? `<button class="btn-danger-glass" onclick="deleteAcademicFeedback(${fb.id})">Remove</button>`
+      const isFlagged = fb.moderation_status === "flagged";
+      const flaggedPill = isFlagged
+        ? `<span class="hn-meta-pill" style="background:rgba(245,158,11,0.16); border:1px solid rgba(251,191,36,0.45); color:#FDE68A;">⚠ Held for Review</span>`
+        : "";
+      const adminApproveBtn =
+        isFlagged && state.user?.is_admin
+          ? `<button type="button" class="btn-glass" style="padding:5px 10px; font-size:12px; color:#6EE7B7; border-color:rgba(52,211,153,0.45);" onclick="approveAcademicFeedback(${fb.id})">Approve</button>`
+          : "";
+      const ownerEditBtn = fb.is_owner
+        ? `<button type="button" class="btn-glass" style="padding:5px 10px; font-size:12px;" onclick="startEditAcademicFeedback(${fb.id})">Edit</button>`
+        : "";
+      const ownerDeleteBtn = (fb.is_owner || fb.can_delete)
+        ? `<button type="button" class="btn-danger-glass" onclick="deleteAcademicFeedback(${fb.id})" title="${fb.is_owner ? "Remove your feedback" : "Admin remove feedback"}">Remove</button>`
         : "";
 
       const authorFooterHtml =
@@ -9154,11 +9165,14 @@ function renderFeedbacksList() {
               <span>${escapeHtml(fb.target_title)}</span>
             </button>
 
-            <div style="display:flex; align-items:center; gap:10px;">
+            <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
+              ${flaggedPill}
               <span class="rating-badge">
                 ${renderStarsHtml(fb.rating)}
                 <span style="margin-left:4px;">${fb.rating}/5</span>
               </span>
+              ${adminApproveBtn}
+              ${ownerEditBtn}
               ${ownerDeleteBtn}
             </div>
           </div>
@@ -9167,12 +9181,58 @@ function renderFeedbacksList() {
 
           <div style="display:flex; align-items:center; justify-content:space-between; border-top:1px solid rgba(56,189,248,0.12); padding-top:8px; margin-top:10px; font-size:12px; color:var(--text-secondary);">
             ${authorFooterHtml}
-            <span>${formatDateTime(fb.created_at)}</span>
+            <span>${formatDateTime(fb.created_at)}${fb.is_edited ? " (edited)" : ""}</span>
           </div>
         </div>
       `;
     })
     .join("");
+}
+
+function startEditAcademicFeedback(fbId) {
+  const fb = (state.fbItems || []).find((x) => Number(x.id) === Number(fbId));
+  if (!fb) return;
+  if (typeof openMobileFormPanel === "function") {
+    openMobileFormPanel("fbFormPanel", "fbMobileFormToggleBtn", "Hide Feedback Form");
+  }
+  state.fbSelectedTarget = {
+    key: fb.target_key,
+    title: fb.target_title,
+    subtitle: fb.target_subtitle || "",
+  };
+  const targetInput = document.getElementById("fbTargetSearch");
+  if (targetInput) targetInput.value = fb.target_title || fb.target_key;
+  const chip = document.getElementById("fbSelectedTargetChip");
+  if (chip) {
+    chip.innerHTML = `
+      <div class="selected-course-chip">
+        <div>
+          <div style="font-weight:700; font-size:13.5px; color:var(--text-white);">${escapeHtml(fb.target_title)}</div>
+          <div style="font-size:11.5px; color:var(--text-secondary);">Updating your existing review</div>
+        </div>
+        <button type="button" class="btn-danger-glass" style="padding:4px 8px; font-size:11px;" onclick="clearSelectedFeedbackTarget()">Clear</button>
+      </div>
+    `;
+  }
+  if (typeof setFeedbackRating === "function") {
+    setFeedbackRating(fb.rating || 5);
+  }
+  const commentEl = document.getElementById("fbCommentInput");
+  if (commentEl) commentEl.value = fb.comment || "";
+  const anonEl = document.getElementById("fbAnonymousCheck");
+  if (anonEl) anonEl.checked = Boolean(fb.is_anonymous);
+  document.getElementById("fbFormPanel")?.scrollIntoView({ behavior: "smooth", block: "start" });
+}
+
+async function approveAcademicFeedback(fbId) {
+  try {
+    await apiFetch(`/api/feedbacks/${fbId}/approve`, { method: "POST" });
+    showToast("Feedback approved and included in rating.");
+    await loadFeedbacksCatalog();
+    await loadAcademicFeedbacks();
+  } catch (err) {
+    showToast(err.message, true);
+  }
 }
 
 async function submitAcademicFeedback(e) {
@@ -9192,10 +9252,15 @@ async function submitAcademicFeedback(e) {
   }
 
   const comment = document.getElementById("fbCommentInput").value.trim();
+  if (comment.length < 20) {
+    showToast("Please write at least 20 characters in your feedback.", true);
+    document.getElementById("fbCommentInput")?.focus();
+    return;
+  }
   const is_anonymous = document.getElementById("fbAnonymousCheck").checked;
 
   try {
-    await apiFetch("/api/feedbacks", {
+    const res = await apiFetch("/api/feedbacks", {
       method: "POST",
       body: JSON.stringify({
         target_type: state.fbType,
@@ -9210,7 +9275,13 @@ async function submitAcademicFeedback(e) {
 
     document.getElementById("fbCommentInput").value = "";
     closeMobileFormPanel("fbFormPanel", "fbMobileFormToggleBtn", "+ Leave a Feedback");
-    showToast("Feedback published! Thank you for helping fellow AUA students.");
+    if (res && res.held_for_review) {
+      showToast("Feedback submitted and held briefly for review due to unusual activity.");
+    } else if (res && res.was_updated) {
+      showToast("Your existing feedback for this selection has been updated!");
+    } else {
+      showToast("Feedback published! Thank you for helping fellow AUA students.");
+    }
     await loadFeedbacksCatalog();
     await loadAcademicFeedbacks();
   } catch (err) {
@@ -9219,7 +9290,7 @@ async function submitAcademicFeedback(e) {
 }
 
 async function deleteAcademicFeedback(fbId) {
-  if (!confirm("Remove your feedback?")) return;
+  if (!confirm("Remove this feedback?")) return;
   try {
     await apiFetch(`/api/feedbacks/${fbId}`, { method: "DELETE" });
     showToast("Feedback removed.");

@@ -375,6 +375,8 @@ async def push_anonymized_review_to_remote(
 
     Returns the remote `reviews.id` if pushed (or already linked), or `None` if skipped.
     """
+    if getattr(feedback, "moderation_status", "approved") != "approved":
+        return None
     if feedback.remote_review_id is not None:
         return int(feedback.remote_review_id)
 

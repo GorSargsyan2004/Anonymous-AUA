@@ -2480,7 +2480,7 @@ async def get_feedback_catalog(session: AsyncSession) -> Dict[str, Any]:
         stmt = stmt.where(Course.semester_label == sem_label)
     all_courses = list((await session.execute(stmt)).scalars().all())
 
-    # Aggregate ratings per (target_type, target_key)
+    # Aggregate ratings per (target_type, target_key) — approved reviews only
     stats_stmt = (
         select(
             AcademicFeedback.target_type,
@@ -2488,6 +2488,7 @@ async def get_feedback_catalog(session: AsyncSession) -> Dict[str, Any]:
             func.count(AcademicFeedback.id),
             func.avg(AcademicFeedback.rating),
         )
+        .where(AcademicFeedback.moderation_status == "approved")
         .group_by(AcademicFeedback.target_type, AcademicFeedback.target_key)
     )
     stats_rows = (await session.execute(stats_stmt)).all()
@@ -2586,6 +2587,145 @@ async def get_feedback_catalog(session: AsyncSession) -> Dict[str, Any]:
     }
 
 
+async def has_duplicate_user_feedback_comment(
+    session: AsyncSession,
+    web_user_id: int,
+    target_type: str,
+    target_key: str,
+    comment: str,
+) -> bool:
+    """Return True if the same user already posted an identical normalized comment on a different target."""
+    norm = re.sub(r"\s+", " ", (comment or "").strip().lower())
+    if not norm:
+        return False
+    t_type = target_type.strip().lower()
+    t_key_up = target_key.strip().upper()
+    rows = (
+        await session.execute(
+            select(AcademicFeedback.target_type, AcademicFeedback.target_key, AcademicFeedback.comment).where(
+                AcademicFeedback.web_user_id == web_user_id
+            )
+        )
+    ).all()
+    for r_type, r_key, r_comment in rows:
+        if r_type == t_type and (r_key or "").strip().upper() == t_key_up:
+            continue
+        if re.sub(r"\s+", " ", (r_comment or "").strip().lower()) == norm:
+            return True
+    return False
+
+
+async def count_recent_extreme_feedbacks(
+    session: AsyncSession,
+    target_type: str,
+    target_key: str,
+    rating: int,
+    window_hours: int = 2,
+    exclude_user_id: Optional[int] = None,
+) -> int:
+    """Count recent extreme ratings (1 or 5) on the same target to detect coordinated brigading bursts."""
+    if rating not in (1, 5):
+        return 0
+    cutoff = datetime.now(timezone.utc) - timedelta(hours=window_hours)
+    conditions = [
+        AcademicFeedback.target_type == target_type.strip().lower(),
+        func.upper(AcademicFeedback.target_key) == target_key.strip().upper(),
+        AcademicFeedback.rating == rating,
+        AcademicFeedback.web_user_id.is_not(None),
+        AcademicFeedback.created_at >= cutoff,
+    ]
+    if exclude_user_id is not None:
+        conditions.append(AcademicFeedback.web_user_id != exclude_user_id)
+    cnt = (await session.execute(select(func.count(AcademicFeedback.id)).where(*conditions))).scalar_one()
+    return int(cnt or 0)
+
+
+async def upsert_academic_feedback(
+    session: AsyncSession,
+    web_user_id: int,
+    target_type: str,
+    target_key: str,
+    target_title: str,
+    comment: str,
+    rating: int = 5,
+    target_subtitle: Optional[str] = None,
+    is_anonymous: bool = True,
+    course_name: Optional[str] = None,
+    would_take_again: Optional[bool] = None,
+    moderation_status: str = "approved",
+    push_to_remote: bool = True,
+) -> Tuple[AcademicFeedback, bool]:
+    """Create or update a user's single feedback for (target_type, target_key).
+
+    Enforces 1 rating per verified student per instructor/course. Returns (feedback, was_updated).
+    """
+    clamped_rating = max(1, min(5, int(rating)))
+    clean_type = target_type.strip().lower()
+    clean_key = target_key.strip()[:160]
+    clean_course = course_name.strip()[:256] if course_name and course_name.strip() else None
+    clean_status = "flagged" if moderation_status == "flagged" else "approved"
+    now_utc = datetime.now(timezone.utc)
+
+    existing_stmt = select(AcademicFeedback).where(
+        AcademicFeedback.web_user_id == web_user_id,
+        AcademicFeedback.target_type == clean_type,
+        func.upper(AcademicFeedback.target_key) == clean_key.upper(),
+    )
+    existing = (await session.execute(existing_stmt)).scalar_one_or_none()
+    was_updated = existing is not None
+
+    if existing:
+        existing.target_title = target_title.strip()[:256]
+        if target_subtitle is not None:
+            existing.target_subtitle = target_subtitle.strip()[:256] or existing.target_subtitle
+        existing.rating = clamped_rating
+        existing.comment = comment.strip()[:2000]
+        existing.is_anonymous = bool(is_anonymous)
+        if clean_course is not None:
+            existing.course_name = clean_course
+        if would_take_again is not None:
+            existing.would_take_again = would_take_again
+        existing.updated_at = now_utc
+        fb = existing
+    else:
+        fb = AcademicFeedback(
+            web_user_id=web_user_id,
+            target_type=clean_type,
+            target_key=clean_key,
+            target_title=target_title.strip()[:256],
+            target_subtitle=target_subtitle.strip()[:256] if target_subtitle else None,
+            rating=clamped_rating,
+            comment=comment.strip()[:2000],
+            is_anonymous=bool(is_anonymous),
+            course_name=clean_course,
+            would_take_again=would_take_again,
+            moderation_status=clean_status,
+            updated_at=now_utc,
+        )
+        session.add(fb)
+
+    await session.commit()
+
+    if push_to_remote and fb.moderation_status == "approved":
+        try:
+            if was_updated:
+                from app.services.jenzareviews_sync import update_anonymized_review_on_remote
+                await update_anonymized_review_on_remote(session, fb)
+            else:
+                from app.services.jenzareviews_sync import push_anonymized_review_to_remote
+                await push_anonymized_review_to_remote(session, fb)
+        except Exception:
+            # Best-effort immediate write-through; 5-minute sync worker will retry if remote was unreachable
+            pass
+
+    stmt = (
+        select(AcademicFeedback)
+        .options(selectinload(AcademicFeedback.web_user))
+        .where(AcademicFeedback.id == fb.id)
+    )
+    return (await session.execute(stmt)).scalar_one(), was_updated
+
+
 async def create_academic_feedback(
     session: AsyncSession,
     web_user_id: int,
@@ -2598,40 +2738,52 @@ async def create_academic_feedback(
     is_anonymous: bool = True,
     course_name: Optional[str] = None,
     would_take_again: Optional[bool] = None,
+    moderation_status: str = "approved",
     push_to_remote: bool = True,
 ) -> AcademicFeedback:
-    """Create a new feedback entry locally and push an anonymized copy to remote `jenzareviews`."""
-    clamped_rating = max(1, min(5, int(rating)))
-    clean_course = course_name.strip()[:256] if course_name and course_name.strip() else None
-    fb = AcademicFeedback(
+    """Backward-compatible wrapper returning the created/updated AcademicFeedback row."""
+    fb, _ = await upsert_academic_feedback(
+        session=session,
         web_user_id=web_user_id,
-        target_type=target_type.strip().lower(),
-        target_key=target_key.strip()[:160],
-        target_title=target_title.strip()[:256],
-        target_subtitle=target_subtitle.strip()[:256] if target_subtitle else None,
-        rating=clamped_rating,
-        comment=comment.strip()[:2000],
-        is_anonymous=bool(is_anonymous),
-        course_name=clean_course,
+        target_type=target_type,
+        target_key=target_key,
+        target_title=target_title,
+        comment=comment,
+        rating=rating,
+        target_subtitle=target_subtitle,
+        is_anonymous=is_anonymous,
+        course_name=course_name,
         would_take_again=would_take_again,
+        moderation_status=moderation_status,
+        push_to_remote=push_to_remote,
     )
-    session.add(fb)
-    await session.commit()
+    return fb
 
-    if push_to_remote:
-        try:
-            from app.services.jenzareviews_sync import push_anonymized_review_to_remote
-            await push_anonymized_review_to_remote(session, fb)
-        except Exception:
-            # Best-effort immediate write-through; 5-minute sync worker will retry if remote was unreachable
-            pass
 
+async def approve_academic_feedback(
+    session: AsyncSession,
+    feedback_id: int,
+) -> Optional[AcademicFeedback]:
+    """Approve a burst-flagged academic feedback so it counts in ratings and syncs."""
     stmt = (
         select(AcademicFeedback)
         .options(selectinload(AcademicFeedback.web_user))
-        .where(AcademicFeedback.id == fb.id)
+        .where(AcademicFeedback.id == feedback_id)
     )
-    return (await session.execute(stmt)).scalar_one()
+    fb = (await session.execute(stmt)).scalar_one_or_none()
+    if not fb:
+        return None
+    fb.moderation_status = "approved"
+    fb.updated_at = datetime.now(timezone.utc)
+    await session.commit()
+    try:
+        from app.services.jenzareviews_sync import push_anonymized_review_to_remote
+        if not fb.remote_review_id:
+            await push_anonymized_review_to_remote(session, fb)
+    except Exception:
+        pass
+    await session.refresh(fb)
+    return fb
 
 
 async def list_academic_feedbacks(
@@ -2640,21 +2792,23 @@ async def list_academic_feedbacks(
     search_query: str = "",
     target_key: Optional[str] = None,
     only_user_id: Optional[int] = None,
+    viewer_user_id: Optional[int] = None,
+    is_admin: bool = False,
     limit: int = 100,
 ) -> Tuple[List[AcademicFeedback], Dict[str, Any]]:
-    """List feedbacks for instructors or courses with optional target_key / search filter and summary stats."""
+    """List feedbacks for instructors or courses with approved-only rating stats."""
     t_type = target_type.strip().lower()
-    conditions = [AcademicFeedback.target_type == t_type]
+    base_conditions = [AcademicFeedback.target_type == t_type]
 
     if target_key and target_key.strip():
-        conditions.append(func.upper(AcademicFeedback.target_key) == target_key.strip().upper())
+        base_conditions.append(func.upper(AcademicFeedback.target_key) == target_key.strip().upper())
 
     if only_user_id is not None:
-        conditions.append(AcademicFeedback.web_user_id == only_user_id)
+        base_conditions.append(AcademicFeedback.web_user_id == only_user_id)
 
     if search_query and search_query.strip():
         q = f"%{search_query.strip()}%"
-        conditions.append(
+        base_conditions.append(
             or_(
                 AcademicFeedback.target_key.ilike(q),
                 AcademicFeedback.target_title.ilike(q),
@@ -2663,16 +2817,29 @@ async def list_academic_feedbacks(
             )
         )
 
+    # Stats ALWAYS exclude flagged/unapproved reviews
     stats_stmt = select(
         func.count(AcademicFeedback.id),
         func.avg(AcademicFeedback.rating),
-    ).where(*conditions)
+    ).where(*base_conditions, AcademicFeedback.moderation_status == "approved")
     cnt, avg_val = (await session.execute(stats_stmt)).one()
+
+    list_conditions = list(base_conditions)
+    if not is_admin:
+        if viewer_user_id is not None:
+            list_conditions.append(
+                or_(
+                    AcademicFeedback.moderation_status == "approved",
+                    AcademicFeedback.web_user_id == viewer_user_id,
+                )
+            )
+        else:
+            list_conditions.append(AcademicFeedback.moderation_status == "approved")
 
     stmt = (
         select(AcademicFeedback)
         .options(selectinload(AcademicFeedback.web_user))
-        .where(*conditions)
+        .where(*list_conditions)
         .order_by(AcademicFeedback.created_at.desc())
         .limit(limit)
     )
@@ -2688,23 +2855,22 @@ async def delete_academic_feedback(
     session: AsyncSession,
     feedback_id: int,
     web_user_id: int,
+    is_admin: bool = False,
 ) -> bool:
-    """Delete a user's own academic feedback entry (and its remote anonymized mirror if linked)."""
-    existing_stmt = select(AcademicFeedback).where(
-        AcademicFeedback.id == feedback_id,
-        AcademicFeedback.web_user_id == web_user_id,
-    )
+    """Delete an academic feedback entry owned by the user (or any feedback if admin)."""
+    if is_admin:
+        existing_stmt = select(AcademicFeedback).where(AcademicFeedback.id == feedback_id)
+    else:
+        existing_stmt = select(AcademicFeedback).where(
+            AcademicFeedback.id == feedback_id,
+            AcademicFeedback.web_user_id == web_user_id,
+        )
     existing_fb = (await session.execute(existing_stmt)).scalar_one_or_none()
     if not existing_fb:
         return False
 
     remote_rev_id = existing_fb.remote_review_id
-    res = await session.execute(
-        delete(AcademicFeedback).where(
-            AcademicFeedback.id == feedback_id,
-            AcademicFeedback.web_user_id == web_user_id,
-        )
-    )
+    await session.delete(existing_fb)
     if remote_rev_id is not None:
         await session.execute(delete(JenzaReview).where(JenzaReview.id == int(remote_rev_id)))
     await session.commit()
@@ -2716,7 +2882,7 @@ async def delete_academic_feedback(
         except Exception:
             pass
 
-    return (res.rowcount or 0) > 0
+    return True
 
 
 # ==============================================================================

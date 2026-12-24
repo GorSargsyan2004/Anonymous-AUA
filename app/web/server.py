@@ -59,9 +59,13 @@ from app.database.session import get_db_session, init_db
 from app.database.web_crud import (
     ANON_POST_REPORT_HIDE_THRESHOLD,
     DEFAULT_GRADING_SCALE,
+    approve_academic_feedback,
     authenticate_web_user,
     check_web_email_cooldown,
+    count_recent_extreme_feedbacks,
     create_academic_feedback,
+    has_duplicate_user_feedback_comment,
+    upsert_academic_feedback,
     create_anon_post_comment,
     create_have_need_post,
     create_spam_chat_message,
@@ -1187,10 +1191,16 @@ def serialize_spam_message(m: SpamChatMessage) -> Dict[str, Any]:
 def serialize_academic_feedback(
     fb: AcademicFeedback,
     current_user_id: Optional[int] = None,
+    is_admin: bool = False,
 ) -> Dict[str, Any]:
     u = fb.web_user
     is_deleted = getattr(u, "is_deleted", False) or (u and u.name == "Deleted Account")
     is_owner = bool(current_user_id and fb.web_user_id is not None and fb.web_user_id == current_user_id and not is_deleted)
+    can_delete = bool(is_owner or is_admin)
+    mod_status = getattr(fb, "moderation_status", "approved") or "approved"
+    is_edited = bool(
+        fb.created_at and fb.updated_at and (fb.updated_at - fb.created_at).total_seconds() > 5
+    )
     if fb.is_anonymous or fb.web_user_id is None:
         author_id = None
         author_name = "Anonymous AUA Student"
@@ -1216,6 +1226,9 @@ def serialize_academic_feedback(
         "would_take_again": getattr(fb, "would_take_again", None),
         "is_anonymous": fb.is_anonymous or fb.web_user_id is None,
         "is_owner": is_owner,
+        "can_delete": can_delete,
+        "moderation_status": mod_status,
+        "is_edited": is_edited,
         "author_id": author_id,
         "author_name": author_name,
         "author_avatar": author_avatar,
@@ -4783,6 +4796,7 @@ async def api_get_feedbacks_catalog(request: web.Request) -> web.Response:
 @routes.get("/api/feedbacks")
 async def api_list_feedbacks(request: web.Request) -> web.Response:
     user = await get_current_web_user(request)
+    is_admin = bool(user and is_web_admin(user))
     target_type = (request.query.get("type") or "instructor").strip().lower()
     if target_type not in ("instructor", "course"):
         target_type = "instructor"
@@ -4793,16 +4807,21 @@ async def api_list_feedbacks(request: web.Request) -> web.Response:
     only_uid = user.id if (mine and user) else None
 
     async with get_db_session() as session:
+        current_uid = user.id if user else None
         items, summary = await list_academic_feedbacks(
             session=session,
             target_type=target_type,
             search_query=q,
             target_key=target_key,
             only_user_id=only_uid,
+            viewer_user_id=current_uid,
+            is_admin=is_admin,
             limit=120,
         )
-        current_uid = user.id if user else None
-        serialized = [serialize_academic_feedback(fb, current_user_id=current_uid) for fb in items]
+        serialized = [
+            serialize_academic_feedback(fb, current_user_id=current_uid, is_admin=is_admin)
+            for fb in items
+        ]
 
     return web.json_response(
         {
@@ -4810,6 +4829,7 @@ async def api_list_feedbacks(request: web.Request) -> web.Response:
             "target_key": target_key,
             "summary": summary,
             "feedbacks": serialized,
+            "is_admin": is_admin,
         }
     )
 
@@ -4820,12 +4840,16 @@ async def api_create_feedback(request: web.Request) -> web.Response:
     if not user:
         return web.json_response({"error": "Please sign in with your AUA account to leave feedback."}, status=401)
 
-    allowed, retry = check_rate_limit("feedback_write", str(user.id), max_calls=10, window_sec=60)
-    if not allowed:
-        return web.json_response({"error": f"Rate limit reached. Please wait {retry}s."}, status=429)
+    is_admin = is_web_admin(user)
+    if not is_admin:
+        ok_burst, retry_burst = check_rate_limit("feedback_write_burst", str(user.id), max_calls=15, window_sec=60)
+        if not ok_burst:
+            return web.json_response({"error": f"Too many requests. Please wait {retry_burst}s."}, status=429)
 
     try:
         data = await request.json()
+        if not isinstance(data, dict):
+            return web.json_response({"error": "Invalid JSON body."}, status=400)
     except Exception:
         return web.json_response({"error": "Invalid JSON body."}, status=400)
 
@@ -4843,7 +4867,7 @@ async def api_create_feedback(request: web.Request) -> web.Response:
     would_take_again = bool(wta_raw) if wta_raw is not None else None
 
     try:
-        rating = int(data.get("rating", 5))
+        rating = max(1, min(5, int(data.get("rating", 5))))
     except (TypeError, ValueError):
         rating = 5
 
@@ -4851,15 +4875,68 @@ async def api_create_feedback(request: web.Request) -> web.Response:
         label = "an instructor" if target_type == "instructor" else "a course"
         return web.json_response({"error": f"Please select {label} from the list first."}, status=400)
 
-    if len(comment) < 5:
-        return web.json_response({"error": "Please write at least 5 characters in your feedback."}, status=400)
+    if len(comment) < 20:
+        return web.json_response(
+            {"error": "Please write at least 20 characters explaining your experience so other students benefit."},
+            status=400,
+        )
+
+    if len(comment) > 2000:
+        return web.json_response({"error": "Feedback comment must be 2,000 characters or fewer."}, status=400)
+
+    unique_chars = len(set(re.sub(r"\s+", "", comment.lower())))
+    if unique_chars < 5:
+        return web.json_response(
+            {"error": "Please write a meaningful review (repeated characters or filler text are not allowed)."},
+            status=400,
+        )
 
     link_err = scan_web_text_for_malicious_links(comment)
     if link_err:
         return web.json_response({"error": link_err}, status=400)
 
     async with get_db_session() as session:
-        fb = await create_academic_feedback(
+        if await has_duplicate_user_feedback_comment(
+            session=session,
+            web_user_id=user.id,
+            target_type=target_type,
+            target_key=target_key,
+            comment=comment,
+        ):
+            return web.json_response(
+                {"error": "You already posted this exact comment on another review. Please write specific feedback for this selection."},
+                status=400,
+            )
+
+        if not is_admin:
+            ok_hr, retry_hr = check_rate_limit("feedback_write_hr", str(user.id), max_calls=3, window_sec=3600)
+            if not ok_hr:
+                return web.json_response(
+                    {"error": f"You can submit up to 3 feedbacks per hour. Please wait {max(1, retry_hr // 60)}m."},
+                    status=429,
+                )
+            ok_day, _ = check_rate_limit("feedback_write_day", str(user.id), max_calls=10, window_sec=86400)
+            if not ok_day:
+                return web.json_response(
+                    {"error": "Daily feedback limit (10/day) reached. Please try again tomorrow."},
+                    status=429,
+                )
+
+        recent_extreme = 0
+        mod_status = "approved"
+        if not is_admin and rating in (1, 5):
+            recent_extreme = await count_recent_extreme_feedbacks(
+                session=session,
+                target_type=target_type,
+                target_key=target_key,
+                rating=rating,
+                window_hours=2,
+                exclude_user_id=user.id,
+            )
+            if recent_extreme >= 3:
+                mod_status = "flagged"
+
+        fb, was_updated = await upsert_academic_feedback(
             session=session,
             web_user_id=user.id,
             target_type=target_type,
@@ -4871,11 +4948,58 @@ async def api_create_feedback(request: web.Request) -> web.Response:
             is_anonymous=is_anonymous,
             course_name=course_name,
             would_take_again=would_take_again,
+            moderation_status=mod_status,
         )
+        held_for_review = (not was_updated) and fb.moderation_status == "flagged"
+
+        if held_for_review:
+            bot = request.app.get("bot") or _BOT_INSTANCE
+            if bot:
+                alert_html = (
+                    "⚠️ <b>Feedback Burst / Brigading Alert</b>\n"
+                    f"Target: <b>{html.escape(target_title)}</b> ({html.escape(target_type)})\n"
+                    f"Pattern: <b>{recent_extreme + 1}x {rating}★ ratings in the last 2h</b>\n"
+                    f"Review #{fb.id} was <b>held from average rating</b> pending admin review.\n\n"
+                    f"<i>\"{html.escape(comment[:280])}\"</i>\n\n"
+                    "Open auahub.am/#feedbacks (signed in as admin) to Approve or Remove."
+                )
+                for admin_id in settings.admin_ids:
+                    try:
+                        asyncio.create_task(
+                            bot.send_message(chat_id=admin_id, text=alert_html, parse_mode="HTML")
+                        )
+                    except Exception:
+                        pass
+
         return web.json_response(
             {
                 "ok": True,
-                "feedback": serialize_academic_feedback(fb, current_user_id=user.id),
+                "was_updated": was_updated,
+                "held_for_review": held_for_review,
+                "feedback": serialize_academic_feedback(fb, current_user_id=user.id, is_admin=is_admin),
+            }
+        )
+
+
+@routes.post("/api/feedbacks/{feedback_id}/approve")
+async def api_approve_feedback(request: web.Request) -> web.Response:
+    user = await get_current_web_user(request)
+    if not user or not is_web_admin(user):
+        return web.json_response({"error": "Forbidden: administrator access required."}, status=403)
+
+    try:
+        feedback_id = int(request.match_info["feedback_id"])
+    except ValueError:
+        return web.json_response({"error": "Invalid feedback ID."}, status=400)
+
+    async with get_db_session() as session:
+        fb = await approve_academic_feedback(session, feedback_id=feedback_id)
+        if not fb:
+            return web.json_response({"error": "Feedback not found."}, status=404)
+        return web.json_response(
+            {
+                "ok": True,
+                "feedback": serialize_academic_feedback(fb, current_user_id=user.id, is_admin=True),
             }
         )
 
@@ -4891,8 +5015,14 @@ async def api_delete_feedback(request: web.Request) -> web.Response:
     except ValueError:
         return web.json_response({"error": "Invalid feedback ID."}, status=400)
 
+    is_admin = is_web_admin(user)
     async with get_db_session() as session:
-        deleted = await delete_academic_feedback(session, feedback_id=feedback_id, web_user_id=user.id)
+        deleted = await delete_academic_feedback(
+            session,
+            feedback_id=feedback_id,
+            web_user_id=user.id,
+            is_admin=is_admin,
+        )
         if not deleted:
             return web.json_response({"error": "Feedback not found or not owned by you."}, status=404)
 

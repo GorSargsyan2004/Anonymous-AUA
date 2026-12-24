@@ -961,6 +961,9 @@ class AcademicFeedback(Base):
     remote_professor_id: Mapped[Optional[int]] = mapped_column(BigInteger, index=True, nullable=True)
     course_name: Mapped[Optional[str]] = mapped_column(String(256), nullable=True)
     would_take_again: Mapped[Optional[bool]] = mapped_column(Boolean, nullable=True)
+    moderation_status: Mapped[str] = mapped_column(
+        String(16), default="approved", nullable=False, server_default=text("'approved'"), index=True
+    )
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), nullable=False
     )

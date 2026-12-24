@@ -690,6 +690,25 @@ async def init_db() -> None:
                 "CREATE INDEX IF NOT EXISTS ix_telegram_groups_semester_label ON telegram_groups (semester_label);"
             )
         )
+        await conn.execute(
+            text(
+                "ALTER TABLE academic_feedbacks ADD COLUMN IF NOT EXISTS moderation_status VARCHAR(16) NOT NULL DEFAULT 'approved';"
+            )
+        )
+        await conn.execute(
+            text(
+                "CREATE INDEX IF NOT EXISTS ix_academic_feedbacks_moderation_status ON academic_feedbacks (moderation_status);"
+            )
+        )
+        await conn.execute(
+            text(
+                """
+                CREATE UNIQUE INDEX IF NOT EXISTS uq_academic_feedback_user_target
+                ON academic_feedbacks (web_user_id, target_type, UPPER(target_key))
+                WHERE web_user_id IS NOT NULL;
+                """
+            )
+        )
 
 
 
