@@ -1914,6 +1914,7 @@ async def create_telegram_group(
     description: Optional[str] = None,
     image_url: Optional[str] = None,
     is_anonymous: bool = False,
+    guest_token_hash: Optional[str] = None,
 ) -> TelegramGroup:
     """Create a new Telegram group listing."""
     group = TelegramGroup(
@@ -1923,6 +1924,7 @@ async def create_telegram_group(
         description=description.strip()[:600] if description else None,
         image_url=image_url.strip()[:512] if image_url else None,
         is_anonymous=bool(is_anonymous),
+        guest_token_hash=guest_token_hash,
     )
     session.add(group)
     await session.commit()
@@ -2036,34 +2038,51 @@ async def get_public_anonymous_group_category_counts(
     return counts
 
 
+def _verify_group_access(
+    group: TelegramGroup,
+    web_user_id: Optional[int] = None,
+    manage_token: Optional[str] = None,
+    is_admin: bool = False,
+) -> bool:
+    if is_admin:
+        return True
+    if web_user_id is not None and group.web_user_id == web_user_id:
+        return True
+    if manage_token and group.guest_token_hash:
+        from app.services.have_need_engine import hash_guest_manage_token
+
+        return hmac.compare_digest(group.guest_token_hash, hash_guest_manage_token(manage_token))
+    return False
+
+
 async def update_telegram_group(
     session: AsyncSession,
     group_id: int,
-    web_user_id: int,
+    web_user_id: Optional[int],
     name: str,
     invite_link: str,
     description: Optional[str] = None,
     image_url: Optional[str] = None,
     is_anonymous: Optional[bool] = None,
+    manage_token: Optional[str] = None,
+    is_admin: bool = False,
 ) -> Optional[TelegramGroup]:
-    """Update an existing Telegram group owned by the specified user."""
+    """Update an existing Telegram group owned by the user, matching guest token, or admin."""
     stmt = (
         select(TelegramGroup)
         .options(selectinload(TelegramGroup.web_user))
-        .where(
-            TelegramGroup.id == group_id,
-            TelegramGroup.web_user_id == web_user_id,
-        )
+        .where(TelegramGroup.id == group_id)
     )
     group = (await session.execute(stmt)).scalar_one_or_none()
-    if not group:
+    if not group or not _verify_group_access(group, web_user_id=web_user_id, manage_token=manage_token, is_admin=is_admin):
         return None
 
     group.name = name.strip()[:128]
     group.invite_link = invite_link.strip()[:256]
     group.description = description.strip()[:600] if (description and description.strip()) else None
-    group.image_url = image_url.strip()[:512] if (image_url and image_url.strip()) else None
-    if is_anonymous is not None:
+    if image_url is not None:
+        group.image_url = image_url.strip()[:512] if image_url.strip() else None
+    if is_anonymous is not None and group.web_user_id is not None:
         group.is_anonymous = bool(is_anonymous)
 
     await session.commit()
@@ -2074,17 +2093,17 @@ async def update_telegram_group(
 async def delete_telegram_group(
     session: AsyncSession,
     group_id: int,
-    web_user_id: int,
+    web_user_id: Optional[int],
+    manage_token: Optional[str] = None,
+    is_admin: bool = False,
 ) -> bool:
-    """Delete a Telegram group created by the specified user."""
-    res = await session.execute(
-        delete(TelegramGroup).where(
-            TelegramGroup.id == group_id,
-            TelegramGroup.web_user_id == web_user_id,
-        )
-    )
+    """Delete a Telegram group owned by the user, matching guest token, or platform admin."""
+    group = (await session.execute(select(TelegramGroup).where(TelegramGroup.id == group_id))).scalar_one_or_none()
+    if not group or not _verify_group_access(group, web_user_id=web_user_id, manage_token=manage_token, is_admin=is_admin):
+        return False
+    await session.delete(group)
     await session.commit()
-    return (res.rowcount or 0) > 0
+    return True
 
 
 # ==============================================================================

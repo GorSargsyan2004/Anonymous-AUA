@@ -1058,15 +1058,27 @@ def serialize_have_need(
     }
 
 
-def serialize_group(g: TelegramGroup, current_user_id: Optional[int] = None) -> Dict[str, Any]:
+def serialize_group(
+    g: TelegramGroup,
+    current_user_id: Optional[int] = None,
+    is_admin: bool = False,
+    guest_token_hashes: Optional[Set[str]] = None,
+) -> Dict[str, Any]:
     u = g.web_user
     is_deleted = getattr(u, "is_deleted", False) or (u and u.name == "Deleted Account")
-    is_owner = bool(current_user_id and g.web_user_id == current_user_id and not is_deleted)
-    is_anon = bool(getattr(g, "is_anonymous", False))
+    is_guest_owner = bool(
+        guest_token_hashes and getattr(g, "guest_token_hash", None) in guest_token_hashes
+    )
+    is_owner = bool(
+        (current_user_id and g.web_user_id == current_user_id and not is_deleted) or is_guest_owner
+    )
+    can_delete = bool(is_owner or is_admin)
+    is_anon = bool(getattr(g, "is_anonymous", False)) or g.web_user_id is None
     return {
         "id": g.id,
         "web_user_id": (g.web_user_id if is_owner else None) if is_anon else g.web_user_id,
         "is_owner": is_owner,
+        "can_delete": can_delete,
         "is_anonymous": is_anon,
         "name": g.name,
         "description": g.description or "",
@@ -3906,9 +3918,25 @@ async def api_get_free_rooms(request: web.Request) -> web.Response:
 # 6. Telegram Groups Directory (<Telegram Groups>)
 # ------------------------------------------------------------------------------
 
+def _extract_guest_group_token_hashes(request: web.Request) -> Set[str]:
+    from app.services.have_need_engine import hash_guest_manage_token
+
+    raw_hdr = (request.headers.get("X-Guest-Group-Tokens") or "").strip()
+    if not raw_hdr:
+        return set()
+    out: Set[str] = set()
+    for part in raw_hdr.split(",")[:30]:
+        tok = part.strip()
+        if 16 <= len(tok) <= 128:
+            out.add(hash_guest_manage_token(tok))
+    return out
+
+
 @routes.get("/api/groups")
 async def api_list_groups(request: web.Request) -> web.Response:
     user = await get_current_web_user(request)
+    is_admin = bool(user and is_web_admin(user))
+    guest_hashes = _extract_guest_group_token_hashes(request)
     q = (request.query.get("q") or "").strip()
     try:
         page = max(1, int(request.query.get("page", "1")))
@@ -3924,7 +3952,10 @@ async def api_list_groups(request: web.Request) -> web.Response:
             per_page=per_page,
         )
         current_uid = user.id if user else None
-        serialized = [serialize_group(g, current_user_id=current_uid) for g in groups]
+        serialized = [
+            serialize_group(g, current_user_id=current_uid, is_admin=is_admin, guest_token_hashes=guest_hashes)
+            for g in groups
+        ]
 
     return web.json_response(
         {
@@ -3939,6 +3970,8 @@ async def api_list_groups(request: web.Request) -> web.Response:
 
 @routes.post("/api/groups")
 async def api_create_group(request: web.Request) -> web.Response:
+    from app.services.have_need_engine import hash_guest_manage_token
+
     user = await get_current_web_user(request)
     client_ip = get_client_ip(request)
 
@@ -3992,6 +4025,12 @@ async def api_create_group(request: web.Request) -> web.Response:
     if link_err:
         return web.json_response({"error": link_err}, status=400)
 
+    raw_manage_token: Optional[str] = None
+    token_hash: Optional[str] = None
+    if not user:
+        raw_manage_token = secrets.token_urlsafe(24)
+        token_hash = hash_guest_manage_token(raw_manage_token)
+
     async with get_db_session() as session:
         group = await create_telegram_group(
             session=session,
@@ -4001,21 +4040,30 @@ async def api_create_group(request: web.Request) -> web.Response:
             description=description,
             image_url=image_url or None,
             is_anonymous=is_anonymous,
+            guest_token_hash=token_hash,
         )
-        return web.json_response(
-            {"ok": True, "group": serialize_group(group, current_user_id=user.id if user else None)}
-        )
+        guest_hashes = {token_hash} if token_hash else set()
+        payload: Dict[str, Any] = {
+            "ok": True,
+            "group": serialize_group(
+                group,
+                current_user_id=user.id if user else None,
+                is_admin=bool(user and is_web_admin(user)),
+                guest_token_hashes=guest_hashes,
+            ),
+        }
+        if raw_manage_token:
+            payload["manage_token"] = raw_manage_token
+        return web.json_response(payload)
 
 
 @routes.put("/api/groups/{group_id}")
 async def api_update_group(request: web.Request) -> web.Response:
-    user = await get_current_web_user(request)
-    if not user:
-        return web.json_response({"error": "Authentication required."}, status=401)
+    from app.services.have_need_engine import hash_guest_manage_token
 
-    allowed, retry = check_rate_limit("groups_write", str(user.id), max_calls=10, window_sec=60)
-    if not allowed:
-        return web.json_response({"error": f"Rate limit reached. Please wait {retry}s."}, status=429)
+    user = await get_current_web_user(request)
+    is_admin = bool(user and is_web_admin(user))
+    client_ip = get_client_ip(request)
 
     try:
         group_id = int(request.match_info["group_id"])
@@ -4024,14 +4072,27 @@ async def api_update_group(request: web.Request) -> web.Response:
 
     try:
         data = await request.json()
+        if not isinstance(data, dict):
+            return web.json_response({"error": "Invalid JSON body."}, status=400)
     except Exception:
         return web.json_response({"error": "Invalid JSON body."}, status=400)
+
+    manage_token = (
+        str(data.get("manage_token") or request.headers.get("X-Manage-Token") or "").strip() or None
+    )
+    if not user and not manage_token:
+        return web.json_response({"error": "Authentication or guest manage token required."}, status=401)
+
+    rl_key = str(user.id) if user else f"ip_{client_ip}"
+    allowed, retry = check_rate_limit("groups_write", rl_key, max_calls=10, window_sec=60)
+    if not allowed:
+        return web.json_response({"error": f"Rate limit reached. Please wait {retry}s."}, status=429)
 
     name = (data.get("name") or "").strip()
     invite_link = (data.get("invite_link") or "").strip()
     description = (data.get("description") or "").strip()
-    image_url = (data.get("image_url") or "").strip()
-    is_anonymous = bool(data.get("is_anonymous", False))
+    image_url = (data.get("image_url") or "").strip() if user else None
+    is_anonymous = bool(data.get("is_anonymous", False)) if user else None
 
     if len(name) < 2 or len(name) > 120:
         return web.json_response({"error": "Group name must be between 2 and 120 characters."}, status=400)
@@ -4059,24 +4120,41 @@ async def api_update_group(request: web.Request) -> web.Response:
         group = await update_telegram_group(
             session=session,
             group_id=group_id,
-            web_user_id=user.id,
+            web_user_id=user.id if user else None,
             name=name,
             invite_link=invite_link,
             description=description,
-            image_url=image_url or None,
+            image_url=image_url,
             is_anonymous=is_anonymous,
+            manage_token=manage_token,
+            is_admin=is_admin,
         )
         if not group:
             return web.json_response({"error": "Group not found or not owned by you."}, status=404)
 
-        return web.json_response({"ok": True, "group": serialize_group(group, current_user_id=user.id)})
+        guest_hashes = {hash_guest_manage_token(manage_token)} if manage_token else set()
+        return web.json_response(
+            {
+                "ok": True,
+                "group": serialize_group(
+                    group,
+                    current_user_id=user.id if user else None,
+                    is_admin=is_admin,
+                    guest_token_hashes=guest_hashes,
+                ),
+            }
+        )
 
 
 @routes.delete("/api/groups/{group_id}")
 async def api_delete_group(request: web.Request) -> web.Response:
     user = await get_current_web_user(request)
-    if not user:
-        return web.json_response({"error": "Authentication required."}, status=401)
+    is_admin = bool(user and is_web_admin(user))
+    manage_token = (
+        request.headers.get("X-Manage-Token") or request.query.get("manage_token") or ""
+    ).strip() or None
+    if not user and not manage_token:
+        return web.json_response({"error": "Authentication or guest manage token required."}, status=401)
 
     try:
         group_id = int(request.match_info["group_id"])
@@ -4084,7 +4162,13 @@ async def api_delete_group(request: web.Request) -> web.Response:
         return web.json_response({"error": "Invalid group ID."}, status=400)
 
     async with get_db_session() as session:
-        deleted = await delete_telegram_group(session, group_id=group_id, web_user_id=user.id)
+        deleted = await delete_telegram_group(
+            session,
+            group_id=group_id,
+            web_user_id=user.id if user else None,
+            manage_token=manage_token,
+            is_admin=is_admin,
+        )
         if not deleted:
             return web.json_response({"error": "Group not found or not owned by you."}, status=404)
 

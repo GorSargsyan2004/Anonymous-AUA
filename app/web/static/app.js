@@ -4531,6 +4531,44 @@ function renderFreeRooms() {
    5. <Telegram Groups> Campus Directory
    -------------------------------------------------------------------------- */
 
+const GUEST_GROUP_TOKENS_STORAGE_KEY = "aua_hub_guest_group_tokens_v1";
+
+function _loadGuestGroupTokensMap() {
+  try {
+    const raw = localStorage.getItem(GUEST_GROUP_TOKENS_STORAGE_KEY);
+    const parsed = raw ? JSON.parse(raw) : {};
+    return parsed && typeof parsed === "object" ? parsed : {};
+  } catch (_) {
+    return {};
+  }
+}
+
+function _saveGuestGroupToken(groupId, token) {
+  if (!groupId || !token) return;
+  try {
+    const cur = _loadGuestGroupTokensMap();
+    cur[String(groupId)] = String(token);
+    localStorage.setItem(GUEST_GROUP_TOKENS_STORAGE_KEY, JSON.stringify(cur));
+  } catch (_) {}
+}
+
+function _removeGuestGroupToken(groupId) {
+  try {
+    const cur = _loadGuestGroupTokensMap();
+    delete cur[String(groupId)];
+    localStorage.setItem(GUEST_GROUP_TOKENS_STORAGE_KEY, JSON.stringify(cur));
+  } catch (_) {}
+}
+
+function _getGuestGroupToken(groupId) {
+  return _loadGuestGroupTokensMap()[String(groupId)] || "";
+}
+
+function _getAllGuestGroupTokensCsv() {
+  const vals = Object.values(_loadGuestGroupTokensMap()).filter((t) => typeof t === "string" && t.length >= 16);
+  return vals.slice(0, 30).join(",");
+}
+
 async function loadTelegramGroups(page = 1) {
   state.groupsPage = page;
   const q = (document.getElementById("groupSearchInput")?.value || "").trim();
@@ -4538,8 +4576,13 @@ async function loadTelegramGroups(page = 1) {
   const pag = document.getElementById("groupsPagination");
   if (!grid) return;
 
+  const guestCsv = _getAllGuestGroupTokensCsv();
+  const extraHeaders = guestCsv ? { "X-Guest-Group-Tokens": guestCsv } : {};
+
   try {
-    const data = await apiFetch(`/api/groups?q=${encodeURIComponent(q)}&page=${page}&per_page=9`);
+    const data = await apiFetch(`/api/groups?q=${encodeURIComponent(q)}&page=${page}&per_page=9`, {
+      headers: extraHeaders,
+    });
     const groups = data.groups || [];
     state.groupsList = groups;
     if (groups.length === 0) {
@@ -4604,6 +4647,10 @@ async function loadTelegramGroups(page = 1) {
                 <button class="btn-glass" style="padding:8px 12px; font-size:12.5px;" onclick="startEditGroup(${g.id})" title="Edit Group">Edit</button>
                 <button class="btn-danger-glass" style="padding:8px 12px; font-size:12.5px;" onclick="deleteGroup(${g.id})" title="Delete Group">Delete</button>
               `
+            : g.can_delete
+            ? `
+                <button class="btn-danger-glass" style="padding:8px 12px; font-size:12.5px;" onclick="deleteGroup(${g.id})" title="Admin Delete Group">Delete</button>
+              `
             : ""
           }
             </div>
@@ -4646,24 +4693,20 @@ function resetGroupModalFields() {
   clearGroupUploadedPhoto();
 }
 
-function openGroupModal() {
-  if (state.editingGroupId !== null) {
-    state.editingGroupId = null;
-    resetGroupModalFields();
-  }
-  setGroupModalMode(false);
-  updateGroupModalPreview();
-
+function _syncGroupModalGuestUI(isEditing = false) {
   const isGuest = !state.user;
-  const anonRow = document.getElementById("groupAnonCheckboxRow");
-  if (anonRow) anonRow.classList.toggle("hidden", isGuest);
+  const anonRow = document.getElementById("groupAnonCheckboxRow") || document.querySelector("#groupModal .group-anon-checkbox-row");
+  if (anonRow) {
+    anonRow.classList.toggle("hidden", isGuest);
+    anonRow.style.display = isGuest ? "none" : "";
+  }
   const uploadHint = document.getElementById("groupUploadedPreview");
   if (uploadHint && isGuest) {
     uploadHint.textContent = "No sign-in needed (sign in to add a photo)";
   }
   const turnstileWrap = document.getElementById("groupGuestTurnstileWrap");
   if (turnstileWrap) {
-    if (isGuest) {
+    if (isGuest && !isEditing) {
       turnstileWrap.classList.remove("hidden");
       if (typeof renderTurnstileWidgetForTab === "function") {
         renderTurnstileWidgetForTab("groups");
@@ -4672,6 +4715,16 @@ function openGroupModal() {
       turnstileWrap.classList.add("hidden");
     }
   }
+}
+
+function openGroupModal() {
+  if (state.editingGroupId !== null) {
+    state.editingGroupId = null;
+    resetGroupModalFields();
+  }
+  setGroupModalMode(false);
+  updateGroupModalPreview();
+  _syncGroupModalGuestUI(false);
 
   document.getElementById("groupModal")?.classList.add("open");
   if (window.innerWidth > 768) {
@@ -4680,7 +4733,8 @@ function openGroupModal() {
 }
 
 function startEditGroup(groupId) {
-  if (!state.user) {
+  const guestTok = _getGuestGroupToken(groupId);
+  if (!state.user && !guestTok) {
     showToast("Please sign in to edit your Telegram group.", true);
     openAuthModal("login");
     return;
@@ -4690,6 +4744,7 @@ function startEditGroup(groupId) {
 
   state.editingGroupId = Number(g.id);
   setGroupModalMode(true);
+  _syncGroupModalGuestUI(true);
 
   const nameInput = document.getElementById("groupNameInput");
   const linkInput = document.getElementById("groupLinkInput");
@@ -4832,8 +4887,17 @@ async function submitNewGroup(e) {
 
   try {
     if (editingId) {
+      const extraHeaders = {};
+      if (!state.user) {
+        const tok = _getGuestGroupToken(editingId);
+        if (tok) {
+          payload.manage_token = tok;
+          extraHeaders["X-Manage-Token"] = tok;
+        }
+      }
       await apiFetch(`/api/groups/${editingId}`, {
         method: "PUT",
+        headers: extraHeaders,
         body: JSON.stringify(payload),
       });
       state.editingGroupId = null;
@@ -4843,13 +4907,20 @@ async function submitNewGroup(e) {
       showToast("Telegram group updated.");
       loadTelegramGroups(state.groupsPage || 1);
     } else {
-      await apiFetch("/api/groups", {
+      const res = await apiFetch("/api/groups", {
         method: "POST",
         body: JSON.stringify(payload),
       });
+      if (res && res.manage_token && res.group?.id) {
+        _saveGuestGroupToken(res.group.id, res.manage_token);
+      }
       closeGroupModal();
       resetGroupModalFields();
-      showToast("Telegram group published.");
+      showToast(
+        state.user
+          ? "Telegram group published."
+          : "Telegram group published! You can edit or delete it anytime from this browser."
+      );
       loadTelegramGroups(1);
     }
   } catch (err) {
@@ -4863,8 +4934,14 @@ async function submitNewGroup(e) {
 
 async function deleteGroup(groupId) {
   if (!confirm("Delete this Telegram group listing?")) return;
+  const extraHeaders = {};
+  if (!state.user) {
+    const tok = _getGuestGroupToken(groupId);
+    if (tok) extraHeaders["X-Manage-Token"] = tok;
+  }
   try {
-    await apiFetch(`/api/groups/${groupId}`, { method: "DELETE" });
+    await apiFetch(`/api/groups/${groupId}`, { method: "DELETE", headers: extraHeaders });
+    _removeGuestGroupToken(groupId);
     showToast("Group removed.");
     loadTelegramGroups(state.groupsPage);
   } catch (err) {
