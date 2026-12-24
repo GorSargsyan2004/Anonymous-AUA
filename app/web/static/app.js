@@ -4598,12 +4598,12 @@ function renderGroupSemesterFilterBar() {
   const sems = Array.isArray(state.groupAvailableSemesters) ? state.groupAvailableSemesters : [];
   const active = state.groupsSemesterFilter || "";
   const pills = [
-    `<button type="button" class="sched-filter-chip${active === "" ? " active" : ""}" onclick="setGroupSemesterFilter('')">All Groups</button>`,
+    `<button type="button" class="sched-filter-chip${active === "" ? " active" : ""}" data-sem="" onclick="setGroupSemesterFilter(this.dataset.sem)">All Groups</button>`,
     ...sems.map(
       (s) =>
-        `<button type="button" class="sched-filter-chip${active === s ? " active" : ""}" onclick="setGroupSemesterFilter('${encodeJsAttr(s)}')">${escapeHtml(s)}</button>`
+        `<button type="button" class="sched-filter-chip${active === s ? " active" : ""}" data-sem="${escapeHtml(s)}" onclick="setGroupSemesterFilter(this.dataset.sem)">${escapeHtml(s)}</button>`
     ),
-    `<button type="button" class="sched-filter-chip${active === "__none__" ? " active" : ""}" onclick="setGroupSemesterFilter('__none__')">General</button>`,
+    `<button type="button" class="sched-filter-chip${active === "__none__" ? " active" : ""}" data-sem="__none__" onclick="setGroupSemesterFilter(this.dataset.sem)">General</button>`,
   ];
   bar.innerHTML = pills.join("");
 }
@@ -4757,7 +4757,7 @@ async function loadTelegramGroups(page = 1) {
               <a href="${escapeHtml(g.invite_link)}" target="_blank" rel="noopener noreferrer" class="btn-illuminated group-join-btn" onclick="trackWebEvent('join_group', '${encodeJsAttr(g.name)}')">
                 Join Group
               </a>
-              <button type="button" class="btn-glass group-icon-btn" onclick="copyGroupInviteLink('${encodeJsAttr(g.invite_link)}', '${encodeJsAttr(g.name)}')" title="Copy invite link" aria-label="Copy invite link">⧉</button>
+              <button type="button" class="btn-glass group-icon-btn" data-url="${escapeHtml(g.invite_link)}" data-name="${escapeHtml(g.name)}" onclick="copyGroupInviteLink(this.dataset.url, this.dataset.name)" title="Copy invite link" aria-label="Copy invite link">⧉</button>
               ${(g.is_owner || g.can_edit)
             ? `
                 <button type="button" class="btn-glass group-action-btn" onclick="startEditGroup(${g.id})" title="${g.is_owner ? "Edit Group" : "Admin Edit Group"}">Edit</button>
