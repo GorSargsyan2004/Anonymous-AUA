@@ -196,7 +196,7 @@ MAX_IMAGE_UPLOAD_BYTES = 10 * 1024 * 1024  # 10 MB limit for images and GIFs
 MAX_VIDEO_UPLOAD_BYTES = 25 * 1024 * 1024  # 25 MB limit for videos
 MAX_UPLOAD_BYTES = MAX_VIDEO_UPLOAD_BYTES
 
-SAFE_UPLOAD_URL_RE = re.compile(r"^/uploads/[0-9]+_[0-9a-f]{16}\.(png|jpg|jpeg|webp|gif|mp4|webm|mov)$")
+SAFE_UPLOAD_URL_RE = re.compile(r"^/uploads/(?:grp_)?[0-9]+_[0-9a-f]{16}\.(png|jpg|jpeg|webp|gif|mp4|webm|mov)$")
 
 TELEGRAM_REACTION_EMOJIS = [
     "👍", "👎", "❤", "🔥", "🥰", "👏", "😁", "🤔", "🤯", "😱", "🤬", "😢",
@@ -4029,7 +4029,7 @@ async def api_upload_group_photo(request: web.Request) -> web.Response:
             status=400,
         )
 
-    safe_name = f"grp_{int(time.time())}_{secrets.token_hex(8)}.webp"
+    safe_name = f"{int(time.time())}_{secrets.token_hex(8)}.webp"
     dest_path = UPLOADS_DIR / safe_name
     dest_path.write_bytes(clean_webp)
 

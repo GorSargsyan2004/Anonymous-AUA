@@ -4613,12 +4613,25 @@ async function loadTelegramGroups(page = 1) {
           inbox_link: isAnon ? "" : (g.author_inbox_link || ""),
         };
 
+        const postedDateStr = g.created_at
+          ? (() => {
+              const d = new Date(g.created_at);
+              return Number.isNaN(d.getTime())
+                ? ""
+                : d.toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" });
+            })()
+          : "";
+        const postedDateHtml = postedDateStr
+          ? `<span style="opacity:0.75;" title="${escapeHtml(formatDateTime(g.created_at))}">&bull; ${escapeHtml(postedDateStr)}</span>`
+          : "";
+
         const postedByHtml = isAnon
-          ? `<span>Posted anonymously${g.is_owner ? " (Your Group)" : ""}</span>`
+          ? `<span>Posted anonymously${g.is_owner ? " (Your Group)" : ""}</span>${postedDateHtml}`
           : `
             <span>Posted by</span>
             ${renderAvatarCircleHtml(authorObj, "user-avatar-xs", true)}
             ${renderClickableUserNameHtml(authorObj, "group-author-name")}
+            ${postedDateHtml}
           `;
 
         return `
