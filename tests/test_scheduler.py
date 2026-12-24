@@ -13,6 +13,7 @@ from app.database.web_crud import (
     normalize_schedule_plans,
     upsert_user_schedule_state,
 )
+from app.services.sonis_scraper import parse_sonis_courses_html
 from app.web.server import create_jwt_token, create_web_app
 
 
@@ -46,6 +47,9 @@ class TestCourseScheduler(unittest.IsolatedAsyncioTestCase):
                 instructor="Test Prof",
                 schedule_times="TUE 10:30am-11:50am, THU 10:30am-11:50am",
                 location="PAB 208E",
+                seats_taken=38,
+                seats_total=40,
+                seats_waiting=0,
             )
             c2 = Course(
                 semester_label=self.sem_label,
@@ -58,6 +62,9 @@ class TestCourseScheduler(unittest.IsolatedAsyncioTestCase):
                 instructor="Prof Two",
                 schedule_times="MON 9:30am-10:20am, WED 9:30am-10:20am, FRI 9:30am-10:20am",
                 location="MB 301",
+                seats_taken=40,
+                seats_total=40,
+                seats_waiting=2,
             )
             c_other = Course(
                 semester_label=self.other_sem_label,
@@ -89,6 +96,28 @@ class TestCourseScheduler(unittest.IsolatedAsyncioTestCase):
             await session.execute(delete(WebUser).where(WebUser.id == self.user_id))
             await session.commit()
         await engine.dispose()
+
+    def test_parse_sonis_courses_html_extracts_seats_and_location(self) -> None:
+        sample_html = """
+        <table id="crsbysemester">
+          <tr>
+            <td><span class="title">Introduction to Business</span> <span class="crsbysemester_course_id">(BAB101)</span></td>
+            <td>A</td><td>15W</td><td>3</td><td>AUA Main Campus</td>
+            <td>Michael Kouchakdjian</td>
+            <td>TUE 3:00pm-4:20pm, THU 3:00pm-4:20pm</td>
+            <td>37/40</td><td>3</td><td></td><td></td>
+            <td>Classroom 208E Paramaz Avedissian Building</td>
+          </tr>
+        </table>
+        """
+        rows = parse_sonis_courses_html(sample_html)
+        self.assertEqual(len(rows), 1)
+        r = rows[0]
+        self.assertEqual(r["course_code"], "BAB101")
+        self.assertEqual(r["seats_taken"], 37)
+        self.assertEqual(r["seats_total"], 40)
+        self.assertEqual(r["seats_waiting"], 3)
+        self.assertIn("208E", r["location"])
 
     def test_normalize_schedule_plans_validation(self) -> None:
         normalized = normalize_schedule_plans(
@@ -156,6 +185,16 @@ class TestCourseScheduler(unittest.IsolatedAsyncioTestCase):
             self.assertIn(self.sem_label, c_payload["available_semesters"])
             self.assertEqual(len(c_payload["courses"]), 2)
             self.assertTrue(all("raw_schedule_times" in c for c in c_payload["courses"]))
+            by_code = {c["course_code"]: c for c in c_payload["courses"]}
+            self.assertEqual(by_code["CS121"]["seats_taken"], 38)
+            self.assertEqual(by_code["CS121"]["seats_total"], 40)
+            self.assertEqual(by_code["CS121"]["seats_available"], 2)
+            self.assertFalse(by_code["CS121"]["is_full"])
+            self.assertEqual(by_code["BAB101"]["seats_taken"], 40)
+            self.assertEqual(by_code["BAB101"]["seats_total"], 40)
+            self.assertEqual(by_code["BAB101"]["seats_available"], 0)
+            self.assertEqual(by_code["BAB101"]["seats_waiting"], 2)
+            self.assertTrue(by_code["BAB101"]["is_full"])
 
             # 4. Authenticated PUT & GET round-trip persists schedule & filters cross-semester IDs
             token = create_jwt_token(self.user_id)

@@ -654,6 +654,11 @@ function buildActivePlanAnalyzedModel() {
       title: course.course_title,
       instructor: course.instructor || "TBA",
       location: course.location || "",
+      seatsTaken: course.seats_taken ?? null,
+      seatsTotal: course.seats_total ?? null,
+      seatsAvailable: course.seats_available ?? null,
+      seatsWaiting: course.seats_waiting ?? null,
+      isFull: Boolean(course.is_full),
       timeLabel: course.schedule_times || "TBD",
       meetings,
       bucket: classifyScheduleBucket(meetings),
@@ -1491,6 +1496,26 @@ function renderSchedulerHud(analyzed) {
   }
 }
 
+function _renderSchedulerSeatsPillHtml(seatsTaken, seatsTotal, seatsWaiting) {
+  if (seatsTotal === null || seatsTotal === undefined || seatsTaken === null || seatsTaken === undefined) {
+    return "";
+  }
+  const taken = Math.max(0, Number(seatsTaken) || 0);
+  const total = Math.max(0, Number(seatsTotal) || 0);
+  if (total === 0 && taken === 0) return "";
+  const left = Math.max(0, total - taken);
+  const wait = Math.max(0, Number(seatsWaiting) || 0);
+  const isFull = total > 0 && taken >= total;
+  const isLow = !isFull && total > 0 && (left <= 3 || taken / total >= 0.85);
+  const stateCls = isFull ? "is-full" : isLow ? "is-low" : "is-open";
+  const waitSuffix = wait > 0 ? ` • ${wait} wait` : "";
+  const label = isFull
+    ? `Full ${taken}/${total}${waitSuffix}`
+    : `${taken}/${total} reserved • ${left} left${waitSuffix}`;
+  const title = `${taken} reserved out of ${total} total seats (${left} available)${wait > 0 ? ` • ${wait} on waitlist` : ""}`;
+  return `<span class="sched-seats-pill ${stateCls}" title="${escapeHtml(title)}">${escapeHtml(label)}</span>`;
+}
+
 function renderSchedulerSearchResults(precomputedAnalyzed = null) {
   const box = document.getElementById("schedSearchResults");
   if (!box) return;
@@ -1509,6 +1534,7 @@ function renderSchedulerSearchResults(precomputedAnalyzed = null) {
 
   const q = (document.getElementById("schedCourseSearchInput")?.value || "").trim().toLowerCase();
   const hideConflicts = !!document.getElementById("schedHideConflictsCheckbox")?.checked;
+  const hideFull = !!document.getElementById("schedHideFullCheckbox")?.checked;
   const dayFilter = state.schedulerDayFilter || "all";
 
   const tokens = q ? q.split(/\s+/).filter(Boolean) : [];
@@ -1532,6 +1558,7 @@ function renderSchedulerSearchResults(precomputedAnalyzed = null) {
     }
 
     const isAdded = addedSet.has(Number(c.id));
+    if (hideFull && !isAdded && c.is_full) continue;
     const conflictHits = isAdded ? [] : _findConflictsForCandidateMeetings(meetings);
     if (hideConflicts && !isAdded && conflictHits.length > 0) continue;
 
@@ -1540,7 +1567,8 @@ function renderSchedulerSearchResults(precomputedAnalyzed = null) {
   }
 
   if (matched.length === 0) {
-    box.innerHTML = `<div class="sched-empty-slot">No matching Jenzabar sections found${hideConflicts ? " that fit your current schedule" : ""}.</div>`;
+    const extraHint = hideConflicts || hideFull ? " matching your active filters" : "";
+    box.innerHTML = `<div class="sched-empty-slot">No matching Jenzabar sections found${extraHint}.</div>`;
     return;
   }
 
@@ -1552,9 +1580,12 @@ function renderSchedulerSearchResults(precomputedAnalyzed = null) {
         ? "sched-search-row is-added"
         : conflictHits.length > 0
         ? "sched-search-row has-conflict"
+        : c.is_full
+        ? "sched-search-row is-full-section"
         : "sched-search-row";
       const safeCodeJs = encodeJsAttr(c.course_code);
       const crText = c.credits ? `${escapeHtml(c.credits)} cr` : "";
+      const seatsPillHtml = _renderSchedulerSeatsPillHtml(c.seats_taken, c.seats_total, c.seats_waiting);
 
       const warnBadge = conflictHits.length > 0
         ? `<span class="sched-search-warn">⚠ Collides with ${escapeHtml(conflictHits.join(", "))}</span>`
@@ -1564,7 +1595,7 @@ function renderSchedulerSearchResults(precomputedAnalyzed = null) {
 
       const actionBtn = isAdded
         ? `<button type="button" class="btn-danger-glass btn-sm" onclick="removeCourseFromSchedule(${Number(c.id)})">Remove</button>`
-        : `<button type="button" class="${conflictHits.length > 0 ? "btn-glass" : "btn-illuminated"} btn-sm" onclick="addCourseToSchedule(${Number(c.id)})">+ Add</button>`;
+        : `<button type="button" class="${conflictHits.length > 0 || c.is_full ? "btn-glass" : "btn-illuminated"} btn-sm" onclick="addCourseToSchedule(${Number(c.id)})">+ Add</button>`;
 
       return `
         <div class="${rowCls}">
@@ -1578,6 +1609,7 @@ function renderSchedulerSearchResults(precomputedAnalyzed = null) {
               </button>
               <span class="sched-sec-pill">Sec ${escapeHtml(c.section)}</span>
               ${crText ? `<span class="sched-cr-pill">${crText}</span>` : ""}
+              ${seatsPillHtml}
               ${warnBadge}
             </div>
             <div class="sched-search-title">${escapeHtml(c.course_title)}</div>
@@ -1596,7 +1628,8 @@ function renderSchedulerSearchResults(precomputedAnalyzed = null) {
     .join("");
 }
 
-function _renderScheduledItemCardHtml(item) {
+function _renderScheduledItemCardHtml(item, options = {}) {
+  const hidePlaces = Boolean(options.hidePlaces);
   const hasConflict = item.conflicts && item.conflicts.length > 0;
   const clsParts = ["sched-item-card"];
   if (item.kind === "custom") {
@@ -1614,6 +1647,9 @@ function _renderScheduledItemCardHtml(item) {
 
   if (item.kind === "course") {
     const safeCodeJs = encodeJsAttr(item.code);
+    const seatsPillHtml = hidePlaces
+      ? ""
+      : _renderSchedulerSeatsPillHtml(item.seatsTaken, item.seatsTotal, item.seatsWaiting);
     return `
       <div class="${clsParts.join(" ")}">
         <div class="sched-item-top">
@@ -1626,6 +1662,7 @@ function _renderScheduledItemCardHtml(item) {
             </button>
             <span class="sched-sec-pill">Sec ${escapeHtml(item.section)}</span>
             <span class="sched-cr-pill">${escapeHtml(String(item.creditsRaw || item.credits))} cr</span>
+            ${seatsPillHtml}
           </div>
           <div class="sched-item-controls">
             <button type="button" class="sched-icon-btn btn-remove"
@@ -1639,7 +1676,7 @@ function _renderScheduledItemCardHtml(item) {
         </div>
         <div class="sched-item-submeta">
           <span>${escapeHtml(item.instructor)}</span>
-          ${item.location ? `<span>&bull; ${escapeHtml(item.location)}</span>` : ""}
+          ${!hidePlaces && item.location ? `<span>&bull; ${escapeHtml(item.location)}</span>` : ""}
         </div>
         ${conflictHtml}
       </div>
@@ -1664,7 +1701,7 @@ function _renderScheduledItemCardHtml(item) {
         </div>
       </div>
       <div class="sched-item-title">${escapeHtml(item.title)}</div>
-      ${item.location ? `<div class="sched-item-submeta"><span>${escapeHtml(item.location)}</span></div>` : ""}
+      ${!hidePlaces && item.location ? `<div class="sched-item-submeta"><span>${escapeHtml(item.location)}</span></div>` : ""}
       ${conflictHtml}
     </div>
   `;
@@ -1839,7 +1876,7 @@ function renderSchedulerCalendar(precomputedAnalyzed = null) {
     }
     viewport.innerHTML = `
       <div class="sched-mobile-day-timeline">
-        ${dayBlocks.map((b) => _renderScheduledItemCardHtml(b.item)).join("")}
+        ${dayBlocks.map((b) => _renderScheduledItemCardHtml(b.item, { hidePlaces: true })).join("")}
       </div>
     `;
     return;
@@ -1904,14 +1941,13 @@ function renderSchedulerCalendar(precomputedAnalyzed = null) {
       return `
         <div class="${cls}"
           style="--ev-h:${heightPx.toFixed(1)}px; top:${topPx.toFixed(1)}px; height:${heightPx.toFixed(1)}px; left:calc(${leftPct.toFixed(2)}% + 2px); width:calc(${widthPct.toFixed(2)}% - 4px);"
-          title="${escapeHtml(it.title)} (${escapeHtml(timeRange)})${it.location ? " • " + escapeHtml(it.location) : ""}">
+          title="${escapeHtml(it.title)} (${escapeHtml(timeRange)})">
           <div class="sched-cal-ev-top">
             ${topBadgeHtml}
             <button type="button" class="sched-cal-remove-btn" onclick="${removeCall}" title="Remove">&times;</button>
           </div>
           <div class="sched-cal-ev-title">${escapeHtml(it.title)}</div>
           <div class="sched-cal-ev-time">${escapeHtml(timeRange)}</div>
-          ${it.location ? `<div class="sched-cal-ev-loc">${escapeHtml(it.location)}</div>` : ""}
         </div>
       `;
     }).join("");

@@ -10916,6 +10916,48 @@ html[data-theme="christmas"] .home-ai-card {
   border-radius: 6px;
 }
 
+.sched-search-toggles {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.sched-seats-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-family: 'JetBrains Mono', monospace;
+  font-size: 10.8px;
+  font-weight: 700;
+  padding: 2px 7.5px;
+  border-radius: 6px;
+  white-space: nowrap;
+}
+
+.sched-seats-pill.is-open {
+  color: #6EE7B7;
+  background: rgba(16, 185, 129, 0.14);
+  border: 1px solid rgba(52, 211, 153, 0.34);
+}
+
+.sched-seats-pill.is-low {
+  color: #FDE68A;
+  background: rgba(245, 158, 11, 0.16);
+  border: 1px solid rgba(251, 191, 36, 0.42);
+}
+
+.sched-seats-pill.is-full {
+  color: #FCA5A5;
+  background: rgba(220, 38, 38, 0.18);
+  border: 1px solid rgba(248, 113, 113, 0.45);
+}
+
+.sched-search-row.is-full-section {
+  border-color: rgba(248, 113, 113, 0.25);
+  opacity: 0.92;
+}
+
 /* Custom Personal Plan Form */
 .sched-custom-mobile-toggle {
   display: none;

@@ -936,6 +936,14 @@ def format_schedule_times(raw: Optional[str]) -> str:
 
 def serialize_course(c: Course) -> Dict[str, Any]:
     times_formatted = format_schedule_times(c.schedule_times)
+    seats_taken = getattr(c, "seats_taken", None)
+    seats_total = getattr(c, "seats_total", None)
+    seats_waiting = getattr(c, "seats_waiting", None)
+    seats_available: Optional[int] = None
+    is_full = False
+    if seats_total is not None and seats_taken is not None:
+        seats_available = max(0, int(seats_total) - int(seats_taken))
+        is_full = int(seats_total) > 0 and int(seats_taken) >= int(seats_total)
     return {
         "id": c.id,
         "semester_label": c.semester_label,
@@ -947,6 +955,11 @@ def serialize_course(c: Course) -> Dict[str, Any]:
         "schedule_times": times_formatted,
         "raw_schedule_times": c.schedule_times or "",
         "location": c.location or "",
+        "seats_taken": seats_taken,
+        "seats_total": seats_total,
+        "seats_available": seats_available,
+        "seats_waiting": seats_waiting,
+        "is_full": is_full,
         "display_label": f"{c.course_code} ({c.section}) — {c.course_title} • {c.instructor or 'TBA'} [{times_formatted}]",
     }
 
@@ -6365,7 +6378,7 @@ async def start_background_web_server(bot: Any = None, host: str = "0.0.0.0", po
     logger.info("AUA Hub Web Server listening on http://%s:%d", host, listen_port)
 
     # Trigger non-blocking background workers: course sync, free rooms pre-warmer, jenzareviews sync, telemetry snapshotter, and anonymous drop queue publisher
-    asyncio.create_task(_initial_course_warmup())
+    asyncio.create_task(_sonis_courses_sync_worker())
     asyncio.create_task(free_rooms_prewarm_worker())
     asyncio.create_task(jenzareviews_sync_worker())
     asyncio.create_task(bot_activity_snapshot_worker())
@@ -6373,16 +6386,33 @@ async def start_background_web_server(bot: Any = None, host: str = "0.0.0.0", po
     return runner
 
 
-async def _initial_course_warmup() -> None:
-    """Ensure courses table is populated from Sonis on startup."""
-    try:
-        async with get_db_session() as session:
-            sem = await get_active_semester_label(session)
-            if not sem:
-                label, count = await sync_courses_from_sonis(session)
-                logger.info("Initial Sonis warmup populated %d courses for %s.", count, label)
-    except Exception as e:
-        logger.warning("Initial Sonis course warmup skipped: %s", e)
+async def _sonis_courses_sync_worker() -> None:
+    """Populate courses & seat counts on startup and refresh from Sonis every 10 minutes."""
+    while True:
+        try:
+            async with get_db_session() as session:
+                sem = await get_active_semester_label(session)
+                needs_initial = not sem
+                if not needs_initial and sem:
+                    missing_seat = (
+                        await session.execute(
+                            select(Course.id)
+                            .where(Course.semester_label == sem, Course.seats_total.is_(None))
+                            .limit(1)
+                        )
+                    ).scalar_one_or_none()
+                    needs_initial = missing_seat is not None
+                if needs_initial:
+                    label, count = await sync_courses_from_sonis(session)
+                    logger.info("Sonis warmup populated %d courses & seats for %s.", count, label)
+                else:
+                    label, count = await sync_courses_from_sonis(session)
+                    logger.info("Periodic Sonis sync refreshed %d courses & seats for %s.", count, label)
+        except asyncio.CancelledError:
+            break
+        except Exception as e:
+            logger.warning("Sonis course sync cycle skipped: %s", e)
+        await asyncio.sleep(600)
 
 
 if __name__ == "__main__":

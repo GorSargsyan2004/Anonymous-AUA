@@ -650,6 +650,21 @@ async def init_db() -> None:
                 "ALTER TABLE have_need_posts ADD COLUMN IF NOT EXISTS expires_at TIMESTAMP WITH TIME ZONE;"
             )
         )
+        await conn.execute(
+            text(
+                "ALTER TABLE courses ADD COLUMN IF NOT EXISTS seats_taken INTEGER;"
+            )
+        )
+        await conn.execute(
+            text(
+                "ALTER TABLE courses ADD COLUMN IF NOT EXISTS seats_total INTEGER;"
+            )
+        )
+        await conn.execute(
+            text(
+                "ALTER TABLE courses ADD COLUMN IF NOT EXISTS seats_waiting INTEGER;"
+            )
+        )
 
 
 

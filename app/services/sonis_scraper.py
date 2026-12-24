@@ -94,7 +94,20 @@ def _clean_cell_html(raw_html: str, preserve_breaks: bool = False) -> str:
     return text
 
 
-def parse_sonis_courses_html(page_html: str) -> List[Dict[str, str]]:
+def _parse_seats_cell(raw_seats: str) -> Tuple[Optional[int], Optional[int]]:
+    """Parse Sonis 'Taken/Seats' cell (e.g. '12/40') into (seats_taken, seats_total)."""
+    m = re.search(r"(\d+)\s*/\s*(\d+)", raw_seats or "")
+    if not m:
+        return None, None
+    return int(m.group(1)), int(m.group(2))
+
+
+def _parse_int_cell(raw_val: str) -> Optional[int]:
+    m = re.search(r"\d+", raw_val or "")
+    return int(m.group(0)) if m else None
+
+
+def parse_sonis_courses_html(page_html: str) -> List[Dict[str, Any]]:
     """Parse <table id="crsbysemester"> from Jenzabar Sonis HTML into structured dicts."""
     table_match = re.search(
         r'<table[^>]*id=["\']crsbysemester["\'][^>]*>(.*?)</table>',
@@ -142,6 +155,8 @@ def parse_sonis_courses_html(page_html: str) -> List[Dict[str, str]]:
         credits = _clean_cell_html(cols[3]) if len(cols) > 3 else ""
         instructor = _clean_cell_html(cols[5]) if len(cols) > 5 else "TBA"
         times = _clean_cell_html(cols[6], preserve_breaks=True) if len(cols) > 6 else "TBA"
+        seats_taken, seats_total = _parse_seats_cell(_clean_cell_html(cols[7])) if len(cols) > 7 else (None, None)
+        seats_waiting = _parse_int_cell(_clean_cell_html(cols[8])) if len(cols) > 8 else None
         location = _clean_cell_html(cols[11], preserve_breaks=True) if len(cols) > 11 else ""
 
         if not instructor:
@@ -163,6 +178,9 @@ def parse_sonis_courses_html(page_html: str) -> List[Dict[str, str]]:
                 "instructor": instructor,
                 "times": times,
                 "location": location,
+                "seats_taken": seats_taken,
+                "seats_total": seats_total,
+                "seats_waiting": seats_waiting,
             }
         )
 
@@ -172,7 +190,7 @@ def parse_sonis_courses_html(page_html: str) -> List[Dict[str, str]]:
 async def fetch_sonis_semester_courses(
     chkschyear: str,
     chkschsem: str,
-) -> List[Dict[str, str]]:
+) -> List[Dict[str, Any]]:
     """Perform HTTP POST to Sonis GENSRsC.cfm and return parsed courses."""
     form_data = {
         "chkschyear": chkschyear,
@@ -202,7 +220,7 @@ async def sync_courses_from_sonis(
     chosen_year_code = candidates[0][0]
     chosen_sem_code = candidates[0][1].strip()
     chosen_label = candidates[0][2]
-    scraped_rows: List[Dict[str, str]] = []
+    scraped_rows: List[Dict[str, Any]] = []
 
     for chkschyear, chkschsem, sem_label in candidates:
         try:
@@ -260,6 +278,9 @@ async def sync_courses_from_sonis(
             existing_course.schedule_times = item["times"]
             existing_course.credits = item.get("credits")
             existing_course.location = item.get("location")
+            existing_course.seats_taken = item.get("seats_taken")
+            existing_course.seats_total = item.get("seats_total")
+            existing_course.seats_waiting = item.get("seats_waiting")
             existing_course.semester_label = chosen_label
             existing_course.updated_at = now_utc
         else:
@@ -274,6 +295,9 @@ async def sync_courses_from_sonis(
                 instructor=item["instructor"],
                 schedule_times=item["times"],
                 location=item.get("location"),
+                seats_taken=item.get("seats_taken"),
+                seats_total=item.get("seats_total"),
+                seats_waiting=item.get("seats_waiting"),
                 updated_at=now_utc,
             )
             session.add(new_course)
