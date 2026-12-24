@@ -2303,13 +2303,17 @@
             placeholder="What is this group about? Which students or courses is it for?"></textarea>
         </div>
 
-        <label class="group-anon-checkbox-row" for="groupAnonymousCheckbox">
+        <label id="groupAnonCheckboxRow" class="group-anon-checkbox-row" for="groupAnonymousCheckbox">
           <input type="checkbox" id="groupAnonymousCheckbox" class="hn-match-checkbox" />
           <div class="hn-match-toggle-text">
             <div class="hn-match-toggle-title">Post anonymously</div>
             <div class="hn-match-toggle-sub">Hide your name and profile from this group listing.</div>
           </div>
         </label>
+
+        <div id="groupGuestTurnstileWrap" class="hn-turnstile-wrap hidden">
+          <div id="turnstileSlot_groups" class="turnstile-slot"></div>
+        </div>
 
         <div class="group-modal-actions">
           <button type="button" class="btn-glass group-cancel-btn" onclick="closeGroupModal()">
@@ -2772,7 +2776,7 @@
     </div>
   </div>
 
-  <script src="/static/app.js?v=20261223_5"></script>
+  <script src="/static/app.js?v=20261224_2"></script>
   <script src="/static/scheduler_themes.js?v=20261224_1"></script>
   <script src="/static/gened_tracker.js?v=20261223_2"></script>
   <script src="/static/have_need_v2.js?v=20261223_10"></script>

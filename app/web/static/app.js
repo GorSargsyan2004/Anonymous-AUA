@@ -4647,17 +4647,32 @@ function resetGroupModalFields() {
 }
 
 function openGroupModal() {
-  if (!state.user) {
-    showToast("Please sign in to post a Telegram group.", true);
-    openAuthModal("login");
-    return;
-  }
   if (state.editingGroupId !== null) {
     state.editingGroupId = null;
     resetGroupModalFields();
   }
   setGroupModalMode(false);
   updateGroupModalPreview();
+
+  const isGuest = !state.user;
+  const anonRow = document.getElementById("groupAnonCheckboxRow");
+  if (anonRow) anonRow.classList.toggle("hidden", isGuest);
+  const uploadHint = document.getElementById("groupUploadedPreview");
+  if (uploadHint && isGuest) {
+    uploadHint.textContent = "No sign-in needed (sign in to add a photo)";
+  }
+  const turnstileWrap = document.getElementById("groupGuestTurnstileWrap");
+  if (turnstileWrap) {
+    if (isGuest) {
+      turnstileWrap.classList.remove("hidden");
+      if (typeof renderTurnstileWidgetForTab === "function") {
+        renderTurnstileWidgetForTab("groups");
+      }
+    } else {
+      turnstileWrap.classList.add("hidden");
+    }
+  }
+
   document.getElementById("groupModal")?.classList.add("open");
   if (window.innerWidth > 768) {
     setTimeout(() => document.getElementById("groupNameInput")?.focus(), 80);
@@ -4764,6 +4779,11 @@ function appendGroupQuickTag(tagText) {
 async function handleGroupImageUpload(inputEl) {
   const file = inputEl.files?.[0];
   if (!file) return;
+  if (!state.user) {
+    inputEl.value = "";
+    showToast("Sign in to upload a group photo, or post without a photo.", true);
+    return;
+  }
   const preview = document.getElementById("groupUploadedPreview");
   const previewImg = document.getElementById("groupAvatarPreviewImg");
   const initialEl = document.getElementById("groupAvatarInitial");
@@ -4796,15 +4816,25 @@ async function submitNewGroup(e) {
   const name = document.getElementById("groupNameInput").value.trim();
   const invite_link = document.getElementById("groupLinkInput").value.trim();
   const description = document.getElementById("groupDescInput").value.trim();
-  const image_url = document.getElementById("groupImageUrlInput").value.trim();
-  const is_anonymous = Boolean(document.getElementById("groupAnonymousCheckbox")?.checked);
+  const image_url = state.user ? document.getElementById("groupImageUrlInput").value.trim() : "";
+  const is_anonymous = state.user ? Boolean(document.getElementById("groupAnonymousCheckbox")?.checked) : true;
   const editingId = state.editingGroupId;
+
+  const payload = { name, invite_link, description, image_url, is_anonymous };
+  if (!state.user && !editingId) {
+    const turnstileToken =
+      typeof _requireClientTurnstileToken === "function"
+        ? _requireClientTurnstileToken("groups")
+        : "";
+    if (turnstileToken === null) return;
+    payload.cf_turnstile_response = turnstileToken;
+  }
 
   try {
     if (editingId) {
       await apiFetch(`/api/groups/${editingId}`, {
         method: "PUT",
-        body: JSON.stringify({ name, invite_link, description, image_url, is_anonymous }),
+        body: JSON.stringify(payload),
       });
       state.editingGroupId = null;
       closeGroupModal();
@@ -4815,7 +4845,7 @@ async function submitNewGroup(e) {
     } else {
       await apiFetch("/api/groups", {
         method: "POST",
-        body: JSON.stringify({ name, invite_link, description, image_url, is_anonymous }),
+        body: JSON.stringify(payload),
       });
       closeGroupModal();
       resetGroupModalFields();
@@ -4824,6 +4854,10 @@ async function submitNewGroup(e) {
     }
   } catch (err) {
     showToast(err.message, true);
+  } finally {
+    if (!state.user && state.turnstileSiteKey && typeof resetTurnstileWidget === "function") {
+      resetTurnstileWidget("groups");
+    }
   }
 }
 

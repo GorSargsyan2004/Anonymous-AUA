@@ -859,8 +859,8 @@ class TelegramGroup(Base):
     __tablename__ = "telegram_groups"
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
-    web_user_id: Mapped[int] = mapped_column(
-        Integer, ForeignKey("web_users.id", ondelete="CASCADE"), nullable=False, index=True
+    web_user_id: Mapped[Optional[int]] = mapped_column(
+        Integer, ForeignKey("web_users.id", ondelete="SET NULL"), nullable=True, index=True
     )
     name: Mapped[str] = mapped_column(String(128), nullable=False, index=True)
     description: Mapped[Optional[str]] = mapped_column(Text, nullable=True)

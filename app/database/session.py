@@ -665,6 +665,11 @@ async def init_db() -> None:
                 "ALTER TABLE courses ADD COLUMN IF NOT EXISTS seats_waiting INTEGER;"
             )
         )
+        await conn.execute(
+            text(
+                "ALTER TABLE telegram_groups ALTER COLUMN web_user_id DROP NOT NULL;"
+            )
+        )
 
 
 

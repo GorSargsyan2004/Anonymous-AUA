@@ -3940,23 +3940,35 @@ async def api_list_groups(request: web.Request) -> web.Response:
 @routes.post("/api/groups")
 async def api_create_group(request: web.Request) -> web.Response:
     user = await get_current_web_user(request)
-    if not user:
-        return web.json_response({"error": "Please sign in to post a Telegram group."}, status=401)
-
-    allowed, retry = check_rate_limit("groups_write", str(user.id), max_calls=6, window_sec=60)
-    if not allowed:
-        return web.json_response({"error": f"Rate limit reached. Please wait {retry}s."}, status=429)
+    client_ip = get_client_ip(request)
 
     try:
         data = await request.json()
+        if not isinstance(data, dict):
+            return web.json_response({"error": "Invalid JSON body."}, status=400)
     except Exception:
         return web.json_response({"error": "Invalid JSON body."}, status=400)
+
+    if user:
+        allowed, retry = check_rate_limit("groups_write", str(user.id), max_calls=6, window_sec=60)
+        if not allowed:
+            return web.json_response({"error": f"Rate limit reached. Please wait {retry}s."}, status=429)
+    else:
+        allowed, retry = check_rate_limit("groups_guest_write", f"ip_{client_ip}", max_calls=4, window_sec=3600)
+        if not allowed:
+            return web.json_response(
+                {"error": "Guest posting limit reached for this network. Sign in or try again later."},
+                status=429,
+            )
+        turnstile_err = await _require_turnstile_if_enabled(data, client_ip, endpoint="groups_guest")
+        if turnstile_err is not None:
+            return turnstile_err
 
     name = (data.get("name") or "").strip()
     invite_link = (data.get("invite_link") or "").strip()
     description = (data.get("description") or "").strip()
-    image_url = (data.get("image_url") or "").strip()
-    is_anonymous = bool(data.get("is_anonymous", False))
+    image_url = (data.get("image_url") or "").strip() if user else ""
+    is_anonymous = bool(data.get("is_anonymous", False)) if user else True
 
     if len(name) < 2 or len(name) > 120:
         return web.json_response({"error": "Group name must be between 2 and 120 characters."}, status=400)
@@ -3983,14 +3995,16 @@ async def api_create_group(request: web.Request) -> web.Response:
     async with get_db_session() as session:
         group = await create_telegram_group(
             session=session,
-            web_user_id=user.id,
+            web_user_id=user.id if user else None,
             name=name,
             invite_link=invite_link,
             description=description,
             image_url=image_url or None,
             is_anonymous=is_anonymous,
         )
-        return web.json_response({"ok": True, "group": serialize_group(group, current_user_id=user.id)})
+        return web.json_response(
+            {"ok": True, "group": serialize_group(group, current_user_id=user.id if user else None)}
+        )
 
 
 @routes.put("/api/groups/{group_id}")

@@ -1908,7 +1908,7 @@ async def delete_have_need_post(
 
 async def create_telegram_group(
     session: AsyncSession,
-    web_user_id: int,
+    web_user_id: Optional[int],
     name: str,
     invite_link: str,
     description: Optional[str] = None,
